@@ -3,36 +3,14 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Voca — Automatic All-Language Audio Transcriber</title>
-    <meta
-      name="description"
-      content="Automatic all-language speech and audio transcriber with real-time streaming, file transcription, and instant translation."
-    />
-    <meta property="og:title" content="Voca — Automatic All-Language Audio Transcriber" />
-    <meta
-      property="og:description"
-      content="Automatic all-language speech and audio transcriber with real-time streaming, file transcription, and instant translation."
-    />
-    <meta property="og:type" content="website" />
-    <meta name="twitter:card" content="summary_large_image" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..600;1,9..40,400..500&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap"
-      rel="stylesheet"
-    />
-    <script>
-      (function () {
-        try {
-          var saved = localStorage.getItem('voca_theme');
-          if (saved === 'dark') {
-            document.documentElement.classList.add('dark');
-          }
-        } catch (e) {}
-      })();
-    </script>
+    <meta name="theme-color" content="#080d16" />
+    <meta name="description" content="Private, fully offline speech transcription powered by a local multilingual Whisper model." />
+    <meta name="color-scheme" content="dark light" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/svg+xml" href="/voca-icon.svg" />
+    <title>Voca — Private Offline Transcription</title>
   </head>
-  <body class="bg-[#F8FAFC] text-slate-900 dark:bg-[#0D1117] dark:text-slate-100 antialiased selection:bg-blue-600/15 selection:text-blue-700 dark:selection:text-blue-300">
+  <body>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

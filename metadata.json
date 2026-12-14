@@ -1,6 +1,11 @@
 {
   "name": "Voca",
-  "description": "Automatic all-language speech and audio transcriber with real-time streaming, file transcription, and instant translation.",
+  "description": "A private, fully offline multilingual speech transcriber powered by a local Whisper model.",
   "requestFramePermissions": ["microphone"],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": [
+    "LOCAL_WHISPER_TRANSCRIPTION",
+    "OFFLINE_AUDIO_FILE_TRANSCRIPTION",
+    "LOCAL_MICROPHONE_RECORDING",
+    "TIMESTAMPED_TXT_AND_SRT_EXPORT"
+  ]
 }

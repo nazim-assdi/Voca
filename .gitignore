@@ -1,8 +1,11 @@
 node_modules/
-build/
 dist/
 coverage/
-.DS_Store
-*.log
-.env*
+.cache/
+public/models/
+public/wasm/
+.env
+.env.*
 !.env.example
+*.log
+.DS_Store

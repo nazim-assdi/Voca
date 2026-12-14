@@ -1,0 +1,18 @@
+{
+  "name": "Voca Offline Transcriber",
+  "short_name": "Voca",
+  "description": "Private offline speech transcription on your device.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#080d16",
+  "theme_color": "#080d16",
+  "icons": [
+    {
+      "src": "/voca-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

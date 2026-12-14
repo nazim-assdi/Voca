@@ -1,39 +1,33 @@
 {
-  "name": "react-example",
+  "name": "voca-offline-transcriber",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "dev": "tsx server.ts",
-    "start": "node server.ts",
-    "build": "vite build",
-    "preview": "vite preview",
-    "clean": "rm -rf dist server.js",
-    "lint": "tsc --noEmit"
+    "dev": "npm run prepare:offline && vite --host 127.0.0.1",
+    "prepare:offline": "node scripts/prepare-offline.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test src/utils/transcript.test.ts",
+    "build": "npm run prepare:offline && npm run typecheck && npm test && vite build",
+    "preview": "vite preview --host 127.0.0.1",
+    "start": "node scripts/serve.mjs"
   },
   "dependencies": {
-    "@google/genai": "^3.9.0",
-    "@tailwindcss/vite": "^4.3.3",
-    "@types/ws": "^8.18.2",
-    "@vitejs/plugin-react": "^6.1.1",
-    "dotenv": "^17.2.3",
-    "express": "^4.21.2",
+    "@huggingface/transformers": "3.8.1",
     "lucide-react": "^0.546.0",
-    "motion": "^12.23.24",
+    "onnxruntime-web": "1.22.0-dev.20250409-89f8206ba4",
     "react": "^19.0.1",
-    "react-dom": "^19.0.1",
-    "vite": "^8.3.0",
-    "ws": "^8.23.2"
+    "react-dom": "^19.0.1"
   },
   "devDependencies": {
+    "@tailwindcss/vite": "^4.3.3",
     "@types/node": "^22.14.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
-    "autoprefixer": "^10.4.21",
-    "esbuild": "^0.25.0",
+    "@vitejs/plugin-react": "^6.1.1",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
     "typescript": "^7.0.2",
-    "@types/express": "^4.17.21"
+    "vite": "^8.3.0"
   }
 }

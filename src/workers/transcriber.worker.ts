@@ -1,0 +1,137 @@
+import { env, pipeline } from "@huggingface/transformers";
+import type { TranscriptSegment } from "../types";
+
+type InputMessage = {
+  type: "transcribe";
+  audio: Float32Array;
+  language: string;
+};
+
+type OutputMessage =
+  | { type: "status"; message: string }
+  | { type: "progress"; progress?: number; file?: string }
+  | { type: "complete"; segments: TranscriptSegment[]; text: string }
+  | { type: "error"; message: string };
+
+type WhisperChunk = {
+  text?: string;
+  timestamp?: [number | null, number | null];
+};
+
+type WhisperOutput = {
+  text?: string;
+  chunks?: WhisperChunk[];
+};
+
+const send = (message: OutputMessage) => self.postMessage(message);
+let enginePromise: ReturnType<typeof pipeline> | null = null;
+
+async function getEngine() {
+  if (!enginePromise) {
+    // Never allow the runtime to resolve a model or binary from the network.
+    env.allowLocalModels = true;
+    env.allowRemoteModels = false;
+    env.localModelPath = "/models/";
+    env.useBrowserCache = true;
+    env.backends.onnx.wasm.wasmPaths = "/wasm/";
+    env.backends.onnx.wasm.numThreads = 1;
+
+    enginePromise = pipeline(
+      "automatic-speech-recognition",
+      "whisper-tiny",
+      {
+        device: "wasm",
+        dtype: "q8",
+        progress_callback: (event: { progress?: number; file?: string }) => {
+          send({
+            type: "progress",
+            progress: event.progress,
+            file: event.file ? event.file.split("/").pop() : undefined
+          });
+        }
+      }
+    );
+  }
+  return enginePromise;
+}
+
+function estimateSegments(text: string, duration: number): TranscriptSegment[] {
+  const sentences = text.split(/(?<=[.!?।؟。！？])\s+|\n+/u).map((line) => line.trim()).filter(Boolean);
+  const entries = sentences.length ? sentences : (text.trim() ? [text.trim()] : []);
+  const weight = entries.reduce((sum, item) => sum + Math.max(1, item.length), 0) || 1;
+  let cursor = 0;
+  return entries.map((item, index) => {
+    const end = index === entries.length - 1
+      ? duration
+      : cursor + Math.max(0.5, duration * item.length / weight);
+    const segment = {
+      id: index + 1,
+      startSec: Number(cursor.toFixed(2)),
+      endSec: Number(Math.max(cursor + 0.35, end).toFixed(2)),
+      text: item,
+      estimated: true
+    };
+    cursor = segment.endSec;
+    return segment;
+  });
+}
+
+self.onmessage = async (event: MessageEvent<InputMessage>) => {
+  if (event.data?.type !== "transcribe") return;
+  try {
+    send({ type: "status", message: "Loading Whisper Tiny from local files…" });
+    const engine = await getEngine() as unknown as (
+      audio: Float32Array,
+      options: Record<string, unknown>
+    ) => Promise<WhisperOutput>;
+
+    send({ type: "status", message: "Transcribing with local CPU inference…" });
+    const options: Record<string, unknown> = {
+      sampling_rate: 16000,
+      return_timestamps: true,
+      chunk_length_s: 30,
+      stride_length_s: 5,
+      task: "transcribe",
+      max_new_tokens: 256
+    };
+    if (event.data.language && event.data.language !== "auto") {
+      options.language = event.data.language;
+    }
+
+    const output = await engine(event.data.audio, options);
+    const fullText = (output.text ?? "").trim();
+    const chunks = Array.isArray(output.chunks) ? output.chunks : [];
+
+    let cursor = 0;
+    const timed = chunks
+      .map((chunk, index) => {
+        const text = (chunk.text ?? "").trim();
+        if (!text) return null;
+        const pair = chunk.timestamp;
+        const hasStart = Array.isArray(pair) && typeof pair[0] === "number";
+        const hasEnd = Array.isArray(pair) && typeof pair[1] === "number";
+        const start = hasStart ? Math.max(cursor, pair[0] as number) : cursor;
+        const end = hasEnd ? Math.max(start + 0.35, pair[1] as number) : event.data.audio.length / 16000;
+        cursor = end;
+        return {
+          id: index + 1,
+          startSec: Number(start.toFixed(2)),
+          endSec: Number(end.toFixed(2)),
+          text: text,
+          estimated: !hasStart || !hasEnd
+        } satisfies TranscriptSegment;
+      })
+      .filter((item): item is TranscriptSegment => item !== null);
+
+    const segments = timed.length ? timed : estimateSegments(fullText, event.data.audio.length / 16000);
+    send({ type: "complete", segments: segments, text: fullText });
+  } catch (reason) {
+    const message = reason instanceof Error ? reason.message : String(reason);
+    send({
+      type: "error",
+      message: message.includes("Could not locate file") || message.includes("404")
+        ? "Offline Whisper model files are incomplete. Run npm run prepare:offline and rebuild Voca."
+        : "Local transcription failed: " + message
+    });
+  }
+};

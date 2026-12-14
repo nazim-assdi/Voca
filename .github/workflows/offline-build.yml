@@ -1,0 +1,45 @@
+name: Voca Offline Build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Build and test offline app
+        run: npm run build
+
+      - name: Assemble portable offline package
+        run: |
+          mkdir -p release/Voca-Offline
+          cp -r dist release/Voca-Offline/
+          mkdir -p release/Voca-Offline/scripts
+          cp scripts/serve.mjs release/Voca-Offline/scripts/
+          cp launch-windows.bat README.md release/Voca-Offline/
+          cd release
+          zip -r Voca-Offline.zip Voca-Offline
+
+      - name: Upload offline package
+        uses: actions/upload-artifact@v4
+        with:
+          name: Voca-Offline
+          path: release/Voca-Offline.zip
+          if-no-files-found: error
+          retention-days: 30
