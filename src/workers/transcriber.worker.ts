@@ -1,18 +1,30 @@
 import { env, pipeline } from "@huggingface/transformers";
 import type { TranscriptSegment } from "../types";
 
-type InputMessage = {
+type FileInput = {
   type: "transcribe";
   audio: Float32Array;
   language: string;
   wordTimestamps?: boolean;
 };
 
+type LiveInput = {
+  type: "live-transcribe";
+  audio: Float32Array;
+  language: string;
+  windowStartSec: number;
+  discardBeforeSec: number;
+};
+
+type InputMessage = FileInput | LiveInput;
+
 type OutputMessage =
   | { type: "status"; message: string }
   | { type: "progress"; progress?: number; file?: string }
   | { type: "complete"; segments: TranscriptSegment[]; text: string }
-  | { type: "error"; message: string };
+  | { type: "live-complete"; segments: TranscriptSegment[]; text: string; windowStartSec: number; discardBeforeSec: number }
+  | { type: "error"; message: string }
+  | { type: "live-error"; message: string };
 
 type WhisperChunk = {
   text?: string;
@@ -38,6 +50,7 @@ type PipelineFactory = (
 ) => Promise<WhisperEngine>;
 
 let enginePromise: Promise<WhisperEngine> | null = null;
+let workQueue: Promise<void> = Promise.resolve();
 
 async function getEngine(): Promise<WhisperEngine> {
   if (!enginePromise) {
@@ -91,10 +104,7 @@ function estimateSegments(text: string, duration: number): TranscriptSegment[] {
   });
 }
 
-function mapTimestampedChunks(
-  chunks: WhisperChunk[],
-  duration: number
-): TranscriptSegment[] {
+function mapTimestampedChunks(chunks: WhisperChunk[], duration: number): TranscriptSegment[] {
   const nonEmpty = chunks.filter((chunk) => (chunk.text ?? "").trim());
   let cursor = 0;
 
@@ -103,12 +113,10 @@ function mapTimestampedChunks(
     const pair = chunk.timestamp;
     const hasStart = Array.isArray(pair) && typeof pair[0] === "number";
     const hasEnd = Array.isArray(pair) && typeof pair[1] === "number";
-
     const nextTimedStart = nonEmpty
       .slice(index + 1)
       .map((next) => next.timestamp?.[0])
       .find((value): value is number => typeof value === "number" && value > cursor);
-
     const proposedStart = hasStart ? pair[0] as number : cursor;
     const start = Math.min(duration, Math.max(cursor, proposedStart));
     const fallbackEnd = typeof nextTimedStart === "number"
@@ -116,7 +124,6 @@ function mapTimestampedChunks(
       : Math.min(duration, start + 2.5);
     const proposedEnd = hasEnd ? pair[1] as number : fallbackEnd;
     const end = Math.min(duration, Math.max(start + 0.12, proposedEnd));
-
     cursor = end;
     return {
       id: index + 1,
@@ -128,31 +135,29 @@ function mapTimestampedChunks(
   });
 }
 
-self.onmessage = async (event: MessageEvent<InputMessage>) => {
-  if (event.data?.type !== "transcribe") return;
+async function handleMessage(message: InputMessage): Promise<void> {
+  const isLive = message.type === "live-transcribe";
   try {
-    const duration = event.data.audio.length / 16000;
+    const duration = message.audio.length / 16000;
     if (!Number.isFinite(duration) || duration <= 0) {
       throw new Error("The decoded audio is empty or has an invalid duration.");
     }
 
-    send({ type: "status", message: "Loading Whisper Tiny from local files…" });
+    send({ type: "status", message: isLive ? "Preparing live microphone audio…" : "Loading Whisper Tiny from local files…" });
     const engine = await getEngine();
+    send({ type: "status", message: isLive ? "Transcribing live speech locally…" : "Transcribing with local CPU inference…" });
 
-    send({ type: "status", message: "Transcribing with local CPU inference…" });
     const options: Record<string, unknown> = {
       sampling_rate: 16000,
-      return_timestamps: event.data.wordTimestamps ? "word" : true,
+      return_timestamps: !isLive && message.wordTimestamps ? "word" : true,
       chunk_length_s: 30,
       stride_length_s: 5,
       task: "transcribe",
       max_new_tokens: 256
     };
-    if (event.data.language && event.data.language !== "auto") {
-      options.language = event.data.language;
-    }
+    if (message.language && message.language !== "auto") options.language = message.language;
 
-    const output = await engine(event.data.audio, options);
+    const output = await engine(message.audio, options);
     const fullText = (output.text ?? "").trim();
     const timed = mapTimestampedChunks(
       Array.isArray(output.chunks) ? output.chunks : [],
@@ -160,14 +165,30 @@ self.onmessage = async (event: MessageEvent<InputMessage>) => {
     );
     const segments = timed.length ? timed : estimateSegments(fullText, duration);
 
-    send({ type: "complete", segments: segments, text: fullText });
+    if (isLive) {
+      send({
+        type: "live-complete",
+        segments,
+        text: fullText,
+        windowStartSec: message.windowStartSec,
+        discardBeforeSec: message.discardBeforeSec
+      });
+    } else {
+      send({ type: "complete", segments, text: fullText });
+    }
   } catch (reason) {
-    const message = reason instanceof Error ? reason.message : String(reason);
-    send({
-      type: "error",
-      message: message.includes("Could not locate file") || message.includes("404")
-        ? "Offline Whisper model files are incomplete. Rebuild Voca with npm run prepare:offline."
-        : "Local transcription failed: " + message
-    });
+    const messageText = reason instanceof Error ? reason.message : String(reason);
+    const messageOut = messageText.includes("Could not locate file") || messageText.includes("404")
+      ? "Offline Whisper model files are incomplete. Rebuild Voca with npm run prepare:offline."
+      : "Local transcription failed: " + messageText;
+    send(isLive ? { type: "live-error", message: messageOut } : { type: "error", message: messageOut });
   }
+}
+
+self.onmessage = (event: MessageEvent<InputMessage>) => {
+  const message = event.data;
+  workQueue = workQueue.then(() => handleMessage(message)).catch((reason) => {
+    const messageText = reason instanceof Error ? reason.message : String(reason);
+    send({ type: "error", message: "Local transcription worker failed: " + messageText });
+  });
 };
