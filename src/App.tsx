@@ -1,24 +1,49 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  Activity, AudioLines, Check, ChevronDown, CloudOff, Copy, Download,
-  FileAudio, FileText, HardDrive, LoaderCircle, Mic, Moon,
-  ShieldCheck, Sparkles, Sun, Upload, X
+  Activity, AudioLines, Check, CheckCircle2, ChevronDown, CloudOff, Copy,
+  Download, FileAudio, FileJson, FileText, FolderClock, HardDrive,
+  History, LoaderCircle, Mic, Moon, Search, ShieldCheck, Sparkles,
+  Sun, Trash2, Upload, X
 } from "lucide-react";
-import type { TranscriptSegment, WorkerReply } from "./types";
-import { formatClock, resampleTo16k } from "./utils/audio";
-import { formatSrt, formatTxt } from "./utils/exports";
+import type { SavedSession, TranscriptSegment, WorkerReply } from "./types";
+import { formatClock, resampleTo16kAsync } from "./utils/audio";
+import { formatJson, formatSrt, formatTxt, formatVtt } from "./utils/exports";
+import { deleteSavedSession, listSavedSessions, saveSession } from "./utils/storage";
 
 type Theme = "dark" | "light";
 
+const MAX_AUDIO_BYTES = 150 * 1024 * 1024;
+const MAX_RECORDING_SECONDS = 20 * 60;
+const MAX_AUDIO_SECONDS = 20 * 60;
+
 const LANGUAGES = [
-  ["auto", "Auto-detect language"], ["bengali", "Bengali"], ["english", "English"],
-  ["arabic", "Arabic"], ["urdu", "Urdu"], ["hindi", "Hindi"], ["spanish", "Spanish"],
-  ["french", "French"], ["german", "German"], ["portuguese", "Portuguese"],
-  ["russian", "Russian"], ["turkish", "Turkish"], ["indonesian", "Indonesian"],
-  ["malay", "Malay"], ["japanese", "Japanese"], ["chinese", "Chinese"],
-  ["korean", "Korean"], ["thai", "Thai"], ["vietnamese", "Vietnamese"],
-  ["persian", "Persian"], ["tamil", "Tamil"], ["telugu", "Telugu"],
-  ["swahili", "Swahili"], ["italian", "Italian"], ["dutch", "Dutch"]
+  ["auto", "Auto-detect language"],
+  ["afrikaans", "Afrikaans"], ["albanian", "Albanian"], ["amharic", "Amharic"],
+  ["arabic", "Arabic"], ["armenian", "Armenian"], ["azerbaijani", "Azerbaijani"],
+  ["basque", "Basque"], ["belarusian", "Belarusian"], ["bengali", "Bengali"],
+  ["bosnian", "Bosnian"], ["bulgarian", "Bulgarian"], ["catalan", "Catalan"],
+  ["chinese", "Chinese"], ["croatian", "Croatian"], ["czech", "Czech"],
+  ["danish", "Danish"], ["dutch", "Dutch"], ["english", "English"],
+  ["estonian", "Estonian"], ["finnish", "Finnish"], ["french", "French"],
+  ["galician", "Galician"], ["georgian", "Georgian"], ["german", "German"],
+  ["greek", "Greek"], ["gujarati", "Gujarati"], ["hebrew", "Hebrew"],
+  ["hindi", "Hindi"], ["hungarian", "Hungarian"], ["icelandic", "Icelandic"],
+  ["indonesian", "Indonesian"], ["italian", "Italian"], ["japanese", "Japanese"],
+  ["javanese", "Javanese"], ["kannada", "Kannada"], ["kazakh", "Kazakh"],
+  ["khmer", "Khmer"], ["korean", "Korean"], ["lao", "Lao"],
+  ["latvian", "Latvian"], ["lithuanian", "Lithuanian"], ["luxembourgish", "Luxembourgish"],
+  ["macedonian", "Macedonian"], ["malay", "Malay"], ["malayalam", "Malayalam"],
+  ["marathi", "Marathi"], ["mongolian", "Mongolian"], ["nepali", "Nepali"],
+  ["norwegian", "Norwegian"], ["persian", "Persian"], ["polish", "Polish"],
+  ["portuguese", "Portuguese"], ["punjabi", "Punjabi"], ["romanian", "Romanian"],
+  ["russian", "Russian"], ["serbian", "Serbian"], ["sindhi", "Sindhi"],
+  ["sinhala", "Sinhala"], ["slovak", "Slovak"], ["slovenian", "Slovenian"],
+  ["somali", "Somali"], ["spanish", "Spanish"], ["swahili", "Swahili"],
+  ["swedish", "Swedish"], ["tagalog", "Tagalog"], ["tajik", "Tajik"],
+  ["tamil", "Tamil"], ["telugu", "Telugu"], ["thai", "Thai"],
+  ["turkish", "Turkish"], ["ukrainian", "Ukrainian"], ["urdu", "Urdu"],
+  ["uzbek", "Uzbek"], ["vietnamese", "Vietnamese"], ["welsh", "Welsh"],
+  ["yiddish", "Yiddish"], ["yoruba", "Yoruba"]
 ] as const;
 
 function formatBytes(bytes: number): string {
@@ -30,6 +55,11 @@ function safeFileName(name: string): string {
   return name.replace(/\.[^.]+$/, "").replace(/[^\p{L}\p{N}-]+/gu, "-").replace(/^-+|-+$/g, "") || "voca-transcript";
 }
 
+function createId(): string {
+  if (typeof crypto !== "undefined" && "randomUUID" in crypto) return crypto.randomUUID();
+  return "voca-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
+}
+
 function saveFile(name: string, content: string, type: string) {
   const url = URL.createObjectURL(new Blob([content], { type: type }));
   const anchor = document.createElement("a");
@@ -38,7 +68,39 @@ function saveFile(name: string, content: string, type: string) {
   document.body.appendChild(anchor);
   anchor.click();
   anchor.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1200);
+}
+
+function inspectAudioDuration(file: File): Promise<number> {
+  const url = URL.createObjectURL(file);
+  const audio = document.createElement("audio");
+  audio.preload = "metadata";
+  return new Promise((resolve, reject) => {
+    let timeout = 0;
+    const cleanup = () => {
+      window.clearTimeout(timeout);
+      audio.onloadedmetadata = null;
+      audio.onerror = null;
+      audio.removeAttribute("src");
+      audio.load();
+      URL.revokeObjectURL(url);
+    };
+    timeout = window.setTimeout(() => {
+      cleanup();
+      reject(new Error("Audio metadata check timed out."));
+    }, 15000);
+    audio.onloadedmetadata = () => {
+      const duration = audio.duration;
+      cleanup();
+      resolve(duration);
+    };
+    audio.onerror = () => {
+      cleanup();
+      reject(new Error("Could not inspect this audio file's duration."));
+    };
+    audio.src = url;
+    audio.load();
+  });
 }
 
 export default function App() {
@@ -50,6 +112,8 @@ export default function App() {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [fileUrl, setFileUrl] = useState<string | null>(null);
   const [language, setLanguage] = useState<string>("auto");
+  const [normalizeAudio, setNormalizeAudio] = useState(true);
+  const [wordTimestamps, setWordTimestamps] = useState(false);
   const [segments, setSegments] = useState<TranscriptSegment[]>([]);
   const [isRecording, setIsRecording] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
@@ -59,13 +123,25 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [dragging, setDragging] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [savedSessions, setSavedSessions] = useState<SavedSession[]>([]);
+  const [sessionId, setSessionId] = useState<string | null>(null);
+  const [sessionCreatedAt, setSessionCreatedAt] = useState(0);
+  const [sessionTitle, setSessionTitle] = useState("Untitled transcript");
+  const [sourceFileName, setSourceFileName] = useState("");
+  const [savedStatus, setSavedStatus] = useState("Local autosave enabled");
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const audioRef = useRef<HTMLAudioElement>(null);
   const workerRef = useRef<Worker | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const recordTimerRef = useRef<number | null>(null);
   const recordStartRef = useRef(0);
+  const micRequestRef = useRef(0);
+  const micStartingRef = useRef(false);
+  const jobRequestRef = useRef(0);
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", theme === "dark");
@@ -74,12 +150,27 @@ export default function App() {
 
   useEffect(() => {
     let active = true;
-    fetch("/models/whisper-tiny/config.json", { cache: "no-store" })
-      .then((response) => { if (active) setEngineReady(response.ok); })
-      .catch(() => { if (active) setEngineReady(false); });
+    Promise.all([
+      fetch("/models/whisper-tiny/config.json", { method: "HEAD", cache: "no-store" }),
+      fetch("/models/whisper-tiny/onnx/encoder_model_quantized.onnx", { method: "HEAD", cache: "no-store" }),
+      fetch("/models/whisper-tiny/onnx/decoder_model_merged_quantized.onnx", { method: "HEAD", cache: "no-store" })
+    ]).then((responses) => {
+      if (active) setEngineReady(responses.every((response) => response.ok));
+    }).catch(() => { if (active) setEngineReady(false); });
+
     if (import.meta.env.PROD && "serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js").catch(() => undefined);
     }
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    listSavedSessions().then((sessions) => {
+      if (active) setSavedSessions(sessions);
+    }).catch(() => {
+      if (active) setSavedStatus("Local autosave unavailable");
+    });
     return () => { active = false; };
   }, []);
 
@@ -92,6 +183,27 @@ export default function App() {
     setFileUrl(url);
     return () => URL.revokeObjectURL(url);
   }, [selectedFile]);
+
+  useEffect(() => {
+    if (!sessionId || !segments.length) return;
+    const timer = window.setTimeout(() => {
+      const now = Date.now();
+      const session: SavedSession = {
+        id: sessionId,
+        title: sessionTitle.trim() || "Untitled transcript",
+        sourceFileName: sourceFileName,
+        language: language,
+        createdAt: sessionCreatedAt || now,
+        updatedAt: now,
+        segments: segments
+      };
+      saveSession(session).then(async () => {
+        setSavedStatus("Saved on this device");
+        setSavedSessions(await listSavedSessions());
+      }).catch(() => setSavedStatus("Autosave failed · check device storage"));
+    }, 450);
+    return () => window.clearTimeout(timer);
+  }, [sessionId, sessionCreatedAt, sessionTitle, selectedFile, sourceFileName, language, segments]);
 
   useEffect(() => {
     return () => {
@@ -107,16 +219,43 @@ export default function App() {
     [segments]
   );
   const totalDuration = segments.length ? segments[segments.length - 1].endSec : 0;
+  const visibleSegments = useMemo(() => {
+    const query = searchQuery.trim().toLocaleLowerCase();
+    return segments.map((segment, index) => ({ segment, index }))
+      .filter(({ segment }) => !query || segment.text.toLocaleLowerCase().includes(query));
+  }, [segments, searchQuery]);
+
+  useEffect(() => {
+    const handleShortcut = (event: KeyboardEvent) => {
+      const modifier = event.ctrlKey || event.metaKey;
+      if (modifier && event.key.toLowerCase() === "f" && segments.length) {
+        event.preventDefault();
+        searchInputRef.current?.focus();
+      } else if (modifier && event.key === "Enter" && selectedFile && !isWorking) {
+        event.preventDefault();
+        void transcribe();
+      } else if (event.key === "Escape" && searchQuery) {
+        setSearchQuery("");
+        searchInputRef.current?.blur();
+      }
+    };
+    window.addEventListener("keydown", handleShortcut);
+    return () => window.removeEventListener("keydown", handleShortcut);
+  }, [segments.length, selectedFile, isWorking, searchQuery, language, wordTimestamps, normalizeAudio]);
 
   function acceptFile(file?: File) {
     if (!file) return;
+    if (isWorking || isRecording || micStartingRef.current) {
+      setError("Stop the current recording or transcription before choosing another file.");
+      return;
+    }
     setError(null);
     if (file.size <= 0) {
       setError("This file is empty. Choose another audio recording.");
       return;
     }
-    if (file.size > 150 * 1024 * 1024) {
-      setError("For a smooth experience on an 8 GB PC, choose an audio file smaller than 150 MB.");
+    if (file.size > MAX_AUDIO_BYTES) {
+      setError("This file is larger than 150 MB. Choose a smaller recording for reliable processing.");
       return;
     }
     if (!file.type.startsWith("audio/") && !/\.(mp3|wav|m4a|aac|ogg|oga|flac|webm|opus)$/i.test(file.name)) {
@@ -125,6 +264,11 @@ export default function App() {
     }
     setSelectedFile(file);
     setSegments([]);
+    setSessionId(null);
+    setSessionCreatedAt(0);
+    setSessionTitle(safeFileName(file.name));
+    setSourceFileName(file.name);
+    setSearchQuery("");
     setPhase("Audio ready");
     setProgress(0);
   }
@@ -135,20 +279,34 @@ export default function App() {
       setError("Microphone recording is not available in this browser. Use the audio file option instead.");
       return;
     }
+    if (micStartingRef.current || isRecording || isWorking) return;
+    micStartingRef.current = true;
+    const requestId = ++micRequestRef.current;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (requestId !== micRequestRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
       streamRef.current = stream;
-      const preferred = "audio/webm;codecs=opus";
-      const mimeType = MediaRecorder.isTypeSupported(preferred) ? preferred : "audio/webm";
-      const recorder = new MediaRecorder(stream, { mimeType: mimeType });
+      const mimeCandidates = ["audio/webm;codecs=opus", "audio/mp4", "audio/ogg;codecs=opus", "audio/webm"];
+      const mimeType = mimeCandidates.find((candidate) => MediaRecorder.isTypeSupported(candidate));
+      const recorder = mimeType
+        ? new MediaRecorder(stream, { mimeType: mimeType })
+        : new MediaRecorder(stream);
       const chunks: Blob[] = [];
       recorder.ondataavailable = (event) => { if (event.data.size) chunks.push(event.data); };
       recorder.onstop = () => {
         const blob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
         if (blob.size) {
-          const file = new File([blob], "Voca-recording-" + new Date().toISOString().replace(/[:.]/g, "-") + ".webm", { type: blob.type });
+          const extension = blob.type.includes("mp4") ? "m4a" : blob.type.includes("ogg") ? "ogg" : "webm";
+          const file = new File([blob], "Voca-recording-" + new Date().toISOString().replace(/[:.]/g, "-") + "." + extension, { type: blob.type });
           setSelectedFile(file);
           setSegments([]);
+          setSessionId(null);
+          setSessionCreatedAt(0);
+          setSessionTitle(safeFileName(file.name));
+          setSourceFileName(file.name);
           setPhase("Recording ready to transcribe");
         }
         stream.getTracks().forEach((track) => track.stop());
@@ -163,13 +321,32 @@ export default function App() {
       recordStartRef.current = Date.now();
       setRecordSeconds(0);
       setIsRecording(true);
-      recordTimerRef.current = window.setInterval(
-        () => setRecordSeconds(Math.floor((Date.now() - recordStartRef.current) / 1000)),
-        250
-      );
+      recordTimerRef.current = window.setInterval(() => {
+        const elapsed = Math.floor((Date.now() - recordStartRef.current) / 1000);
+        setRecordSeconds(elapsed);
+        if (elapsed >= MAX_RECORDING_SECONDS) {
+          setError("The 20-minute recording limit was reached. This limit protects memory on smaller devices.");
+          const activeRecorder = recorderRef.current;
+          if (activeRecorder && activeRecorder.state !== "inactive") activeRecorder.stop();
+        }
+      }, 250);
     } catch (reason) {
-      const message = reason instanceof Error ? reason.message : "Microphone access failed.";
-      setError("Could not start recording: " + message);
+      streamRef.current?.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+      if (recorderRef.current && recorderRef.current.state !== "inactive") {
+        recorderRef.current.onstop = null;
+        recorderRef.current.stop();
+      }
+      recorderRef.current = null;
+      setIsRecording(false);
+      if (recordTimerRef.current !== null) window.clearInterval(recordTimerRef.current);
+      recordTimerRef.current = null;
+      if (requestId === micRequestRef.current) {
+        const message = reason instanceof Error ? reason.message : "Microphone access failed.";
+        setError("Could not start recording: " + message);
+      }
+    } finally {
+      if (requestId === micRequestRef.current) micStartingRef.current = false;
     }
   }
 
@@ -179,6 +356,7 @@ export default function App() {
   }
 
   function cancelJob() {
+    jobRequestRef.current += 1;
     workerRef.current?.terminate();
     workerRef.current = null;
     setIsWorking(false);
@@ -188,62 +366,135 @@ export default function App() {
 
   async function transcribe() {
     if (!selectedFile || isWorking) return;
+    const jobId = ++jobRequestRef.current;
+    const isCurrentJob = () => jobRequestRef.current === jobId;
     setError(null);
     setSegments([]);
+    setSearchQuery("");
     setProgress(0);
     setIsWorking(true);
-    setPhase("Decoding audio on this device…");
+    setPhase("Checking audio duration…");
 
     let audioContext: AudioContext | null = null;
     try {
+      try {
+        const metadataDuration = await inspectAudioDuration(selectedFile);
+        if (!isCurrentJob()) return;
+        if (Number.isFinite(metadataDuration) && metadataDuration > MAX_AUDIO_SECONDS) {
+          throw new Error("This recording is longer than 20 minutes. Split it into shorter files to protect memory on this device.");
+        }
+      } catch (metadataError) {
+        if (metadataError instanceof Error && metadataError.message.includes("longer than 20 minutes")) {
+          throw metadataError;
+        }
+        // Some browsers cannot inspect metadata for every codec; decodeAudioData below remains the fallback.
+      }
+
+      setPhase("Decoding and preparing audio…");
       audioContext = new AudioContext();
       const buffer = await selectedFile.arrayBuffer();
-      const decoded = await audioContext.decodeAudioData(buffer);
-      if (decoded.duration > 60 * 60) {
-        throw new Error("This recording is longer than 60 minutes. Split it into shorter files for reliable processing on this PC.");
+      if (!isCurrentJob()) {
+        await audioContext.close().catch(() => undefined);
+        audioContext = null;
+        return;
       }
-      const samples = resampleTo16k(decoded);
+      const decoded = await audioContext.decodeAudioData(buffer);
+      if (!isCurrentJob()) {
+        await audioContext.close().catch(() => undefined);
+        audioContext = null;
+        return;
+      }
+      if (decoded.duration > MAX_AUDIO_SECONDS) {
+        throw new Error("This recording is longer than 20 minutes. Split it into shorter files to protect memory on this device.");
+      }
+
+      const samples = await resampleTo16kAsync(
+        decoded,
+        { normalize: normalizeAudio },
+        (value) => {
+          if (!isCurrentJob()) throw new Error("Transcription cancelled");
+          setProgress(value);
+          setPhase("Preparing audio for local transcription…");
+        }
+      );
       await audioContext.close();
       audioContext = null;
+      if (!isCurrentJob()) return;
+
+      if (!samples.length) throw new Error("No audio samples could be decoded from this file.");
 
       setPhase("Starting local Whisper engine…");
+      if (!isCurrentJob()) return;
       const worker = new Worker(new URL("./workers/transcriber.worker.ts", import.meta.url), { type: "module" });
       workerRef.current = worker;
 
       worker.onmessage = (event: MessageEvent<WorkerReply>) => {
+        if (!isCurrentJob()) {
+          worker.terminate();
+          return;
+        }
         const message = event.data;
         if (message.type === "status") {
           setPhase(message.message);
+          if (message.message.toLowerCase().includes("transcribing")) setProgress(0);
         } else if (message.type === "progress") {
           const raw = Number(message.progress);
           setProgress(Number.isFinite(raw) ? Math.max(0, Math.min(100, raw > 1 ? raw : raw * 100)) : 0);
           if (message.file) setPhase("Loading local model · " + message.file);
         } else if (message.type === "complete") {
           worker.terminate();
-          workerRef.current = null;
+          if (workerRef.current === worker) workerRef.current = null;
+          const now = Date.now();
+          const completedId = createId();
+          const completedTitle = safeFileName(selectedFile.name);
+          const completedSession: SavedSession = {
+            id: completedId,
+            title: completedTitle,
+            sourceFileName: selectedFile.name,
+            language: language,
+            createdAt: now,
+            updatedAt: now,
+            segments: message.segments
+          };
+          setSessionId(completedId);
+          setSessionCreatedAt(now);
+          setSessionTitle(completedTitle);
+          setSourceFileName(selectedFile.name);
           setSegments(message.segments);
+          setSavedStatus("Saving locally…");
+          saveSession(completedSession).then(async () => {
+            setSavedStatus("Saved on this device");
+            setSavedSessions(await listSavedSessions());
+          }).catch(() => setSavedStatus("Autosave failed · check device storage"));
           setIsWorking(false);
           setProgress(100);
-          setPhase(message.segments.length ? "Transcription complete · processed locally" : "No speech was detected");
+          setPhase(message.segments.length ? "Transcription complete · saved locally" : "No speech was detected");
           if (!message.segments.length) setError("No speech was detected. Try a clearer recording or select the spoken language.");
         } else if (message.type === "error") {
           worker.terminate();
-          workerRef.current = null;
+          if (workerRef.current === worker) workerRef.current = null;
           setIsWorking(false);
           setError(message.message);
           setPhase("Ready");
         }
       };
       worker.onerror = (event) => {
+        if (!isCurrentJob()) return;
         worker.terminate();
-        workerRef.current = null;
+        if (workerRef.current === worker) workerRef.current = null;
         setIsWorking(false);
         setError(event.message || "The offline transcription engine stopped unexpectedly.");
         setPhase("Ready");
       };
-      worker.postMessage({ type: "transcribe", audio: samples, language: language }, [samples.buffer as ArrayBuffer]);
+      worker.postMessage({
+        type: "transcribe",
+        audio: samples,
+        language: language,
+        wordTimestamps: wordTimestamps
+      }, [samples.buffer as ArrayBuffer]);
     } catch (reason) {
       if (audioContext) await audioContext.close().catch(() => undefined);
+      if (!isCurrentJob()) return;
       setIsWorking(false);
       const message = reason instanceof Error ? reason.message : "Could not process this audio.";
       setError(message.includes("decodeAudioData")
@@ -268,10 +519,16 @@ export default function App() {
     }
   }
 
-  function clearSession() {
-    workerRef.current?.terminate();
-    workerRef.current = null;
-    setIsWorking(false);
+  function seekToTime(seconds: number) {
+    const player = audioRef.current;
+    if (!player || !fileUrl) return;
+    player.currentTime = Math.max(0, seconds);
+    player.play().catch(() => setError("Playback could not start. Press Play on the audio player."));
+  }
+
+  function discardActiveRecording() {
+    micRequestRef.current += 1;
+    micStartingRef.current = false;
     if (recorderRef.current && recorderRef.current.state !== "inactive") {
       recorderRef.current.onstop = null;
       recorderRef.current.stop();
@@ -282,15 +539,53 @@ export default function App() {
     setIsRecording(false);
     if (recordTimerRef.current !== null) window.clearInterval(recordTimerRef.current);
     recordTimerRef.current = null;
+  }
+
+  function loadSavedSession(session: SavedSession) {
+    discardActiveRecording();
+    cancelJob();
+    setSelectedFile(null);
+    setSegments(session.segments);
+    setSessionId(session.id);
+    setSessionCreatedAt(session.createdAt);
+    setSessionTitle(session.title);
+    setSourceFileName(session.sourceFileName || "");
+    setLanguage(session.language || "auto");
+    setSearchQuery("");
+    setError(null);
+    setProgress(100);
+    setPhase("Saved transcript opened · source audio is not stored");
+    setSavedStatus("Saved on this device");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  async function removeSavedSession(session: SavedSession) {
+    if (session.id === sessionId) return;
+    try {
+      await deleteSavedSession(session.id);
+      setSavedSessions(await listSavedSessions());
+    } catch {
+      setError("Could not remove this saved transcript from local storage.");
+    }
+  }
+
+  function clearSession() {
+    discardActiveRecording();
+    cancelJob();
     setSelectedFile(null);
     setSegments([]);
+    setSessionId(null);
+    setSessionCreatedAt(0);
+    setSessionTitle("Untitled transcript");
+    setSourceFileName("");
     setRecordSeconds(0);
     setError(null);
     setProgress(0);
+    setSearchQuery("");
     setPhase("Ready for offline transcription");
   }
 
-  const baseName = safeFileName(selectedFile?.name ?? "voca-transcript");
+  const baseName = safeFileName(sessionTitle || selectedFile?.name || "voca-transcript");
 
   return (
     <div data-theme={theme} className="app-shell min-h-screen selection:bg-cyan-300/25 selection:text-cyan-100">
@@ -328,12 +623,13 @@ export default function App() {
               Your voice.<br className="sm:hidden" /> Your words. <span className="heading-gradient">Your privacy.</span>
             </h1>
             <p className="mt-4 max-w-xl text-[14px] leading-7 text-slate-400 sm:text-[15px]">
-              Turn recordings into clean, timestamped text. Powered by a local multilingual Whisper model — no accounts, cloud uploads or API keys.
+              A focused transcription studio with local multilingual AI, editable captions and private session history — no cloud uploads or API keys.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
             <div className="trust-chip"><ShieldCheck size={15} /> Stays on this device</div>
             <div className="trust-chip"><HardDrive size={15} /> Local AI engine</div>
+            <div className="trust-chip"><FolderClock size={15} /> Autosaved sessions</div>
           </div>
         </section>
 
@@ -382,7 +678,7 @@ export default function App() {
                   </div>
                   <div className="min-w-0">
                     <div className="text-[13px] font-semibold text-slate-200">Microphone recording</div>
-                    <div className="mt-1 text-[11px] text-slate-500">{isRecording ? "Recording locally · " + formatClock(recordSeconds) : "Capture first, transcribe when ready"}</div>
+                    <div className="mt-1 text-[11px] text-slate-500">{isRecording ? "Recording locally · " + formatClock(recordSeconds) : "Up to 20 minutes · transcribe when ready"}</div>
                   </div>
                 </div>
                 <button type="button" onClick={isRecording ? stopRecording : startRecording} disabled={isWorking} className={isRecording ? "record-stop" : "record-start"}>
@@ -401,7 +697,7 @@ export default function App() {
                 </div>
               )}
 
-              {fileUrl && <audio className="mt-4 h-10 w-full" controls src={fileUrl} />}
+              {fileUrl && <audio ref={audioRef} className="mt-4 h-10 w-full" controls preload="metadata" src={fileUrl} />}
 
               <div className="mt-6">
                 <label htmlFor="language" className="mb-2 block text-[11px] font-semibold uppercase tracking-[0.13em] text-slate-500">Spoken language</label>
@@ -411,7 +707,18 @@ export default function App() {
                   </select>
                   <ChevronDown size={15} />
                 </div>
-                <p className="mt-2 text-[10px] leading-5 text-slate-600">Auto-detect works for multilingual speech. Choose a language to guide recognition when known.</p>
+                <p className="mt-2 text-[10px] leading-5 text-slate-600">Auto-detect works across supported languages. Choosing a known language can improve recognition.</p>
+              </div>
+
+              <div className="processing-options mt-4">
+                <label className="option-row">
+                  <input type="checkbox" checked={normalizeAudio} onChange={(event) => setNormalizeAudio(event.target.checked)} disabled={isWorking} />
+                  <span><strong>Normalize audio</strong><small>Gently lifts quiet recordings before recognition</small></span>
+                </label>
+                <label className="option-row">
+                  <input type="checkbox" checked={wordTimestamps} onChange={(event) => setWordTimestamps(event.target.checked)} disabled={isWorking} />
+                  <span><strong>Word-level timestamps</strong><small>More precise cue timing · creates more editable rows</small></span>
+                </label>
               </div>
 
               <button type="button" className="transcribe-button mt-6" onClick={transcribe} disabled={!selectedFile || isWorking || !engineReady}>
@@ -423,11 +730,11 @@ export default function App() {
                     <span className="truncate font-medium text-cyan-100">{phase}</span>
                     <span className="shrink-0 tabular-nums text-cyan-300">{Math.round(progress)}%</span>
                   </div>
-                  <div className="progress-track mt-3"><div className="progress-fill" style={{ width: Math.max(progress, 3) + "%" }} /></div>
+                  <div className="progress-track mt-3"><div className={"progress-fill " + (phase.toLowerCase().includes("transcribing") ? "progress-indeterminate" : "")} style={{ width: Math.max(progress, 3) + "%" }} /></div>
                   <button type="button" className="mt-3 text-[11px] font-medium text-slate-500 hover:text-white" onClick={cancelJob}>Cancel transcription</button>
                 </div>
               )}
-              {!engineReady && <p className="mt-3 text-[11px] leading-5 text-amber-300">Offline model files are missing. Run the one-time model setup/build before using Voca.</p>}
+              {!engineReady && <p className="mt-3 text-[11px] leading-5 text-amber-300">Offline model files are missing. Rebuild Voca with the model setup step before using transcription.</p>}
               {error && <div role="alert" className="error-box mt-4"><X size={15} /><span>{error}</span><button onClick={() => setError(null)} aria-label="Dismiss error"><X size={13} /></button></div>}
             </div>
             <div className="panel-footer"><CloudOff size={14} /> Audio is processed locally and is never uploaded.</div>
@@ -435,9 +742,16 @@ export default function App() {
 
           <section className="panel transcript-panel">
             <div className="panel-heading">
-              <div>
+              <div className="min-w-0 flex-1">
                 <div className="section-kicker">02 / TRANSCRIPT</div>
-                <h2 className="mt-1 text-[18px] font-semibold tracking-tight text-white">Your words, clearly captured</h2>
+                <input
+                  aria-label="Transcript title"
+                  className="session-title-input mt-1"
+                  value={sessionTitle}
+                  onChange={(event) => setSessionTitle(event.target.value)}
+                  maxLength={100}
+                  placeholder="Untitled transcript"
+                />
               </div>
               <div className="flex items-center gap-2">
                 <div className="live-tag"><span className="status-dot" /> PRIVATE</div>
@@ -451,35 +765,74 @@ export default function App() {
                 <span>{wordCount} words</span>
                 <span>{formatClock(totalDuration)}</span>
               </div>
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <button type="button" className="toolbar-button" disabled={!segments.length} onClick={copyTranscript}>{copied ? <Check size={14} /> : <Copy size={14} />}<span>{copied ? "Copied" : "Copy"}</span></button>
                 <button type="button" className="toolbar-button" disabled={!segments.length} onClick={() => saveFile(baseName + ".txt", formatTxt(segments), "text/plain;charset=utf-8")}><Download size={14} /><span>TXT</span></button>
-                <button type="button" className="toolbar-button toolbar-primary" disabled={!segments.length} onClick={() => saveFile(baseName + ".srt", formatSrt(segments), "application/x-subrip;charset=utf-8")}><Download size={14} /><span>SRT</span></button>
+                <button type="button" className="toolbar-button" disabled={!segments.length} onClick={() => saveFile(baseName + ".srt", formatSrt(segments), "application/x-subrip;charset=utf-8")}><Download size={14} /><span>SRT</span></button>
+                <button type="button" className="toolbar-button" disabled={!segments.length} onClick={() => saveFile(baseName + ".vtt", formatVtt(segments), "text/vtt;charset=utf-8")}><Download size={14} /><span>VTT</span></button>
+                <button type="button" className="toolbar-button toolbar-primary" disabled={!segments.length} onClick={() => saveFile(baseName + ".json", formatJson(segments, { title: sessionTitle, language: language, sourceFile: sourceFileName }), "application/json;charset=utf-8")}><FileJson size={14} /><span>JSON</span></button>
               </div>
+            </div>
+
+            <div className="transcript-searchbar">
+              <div className="search-field">
+                <Search size={15} />
+                <input
+                  ref={searchInputRef}
+                  type="search"
+                  value={searchQuery}
+                  onChange={(event) => setSearchQuery(event.target.value)}
+                  placeholder="Find words in this transcript…"
+                  aria-label="Search transcript"
+                />
+                {searchQuery && <button type="button" onClick={() => setSearchQuery("")} aria-label="Clear search"><X size={14} /></button>}
+              </div>
+              <span className="search-count">{searchQuery ? visibleSegments.length + " matches" : "Find · Ctrl+F"}</span>
             </div>
 
             <div className="transcript-scroll">
               {segments.length ? (
-                <div className="space-y-1.5">
-                  {segments.map((segment, index) => (
-                    <div className="transcript-row" key={segment.id}>
-                      <span className="timestamp">{formatClock(segment.startSec)}</span>
-                      <textarea
-                        aria-label={"Edit transcript segment " + (index + 1)}
-                        rows={Math.max(1, Math.min(4, Math.ceil(segment.text.length / 78)))}
-                        value={segment.text}
-                        onChange={(event) => updateSegment(index, event.target.value)}
-                        spellCheck
-                        className="transcript-edit"
-                      />
-                    </div>
-                  ))}
-                </div>
+                visibleSegments.length ? (
+                  <div className="space-y-1.5">
+                    {visibleSegments.map(({ segment, index }) => (
+                      <div className="transcript-row" key={segment.id}>
+                        <div className="timestamp-column">
+                          <button
+                            type="button"
+                            className="timestamp timestamp-button"
+                            title={fileUrl ? "Play from " + formatClock(segment.startSec) : "Attach the source audio to enable playback"}
+                            aria-label={"Play from " + formatClock(segment.startSec)}
+                            disabled={!fileUrl}
+                            onClick={() => seekToTime(segment.startSec)}
+                          >
+                            <span>{formatClock(segment.startSec)}</span>
+                            <small>{formatClock(segment.endSec)}</small>
+                          </button>
+                          {segment.estimated && <span className="estimated-tag">EST.</span>}
+                        </div>
+                        <textarea
+                          aria-label={"Edit transcript segment " + (index + 1)}
+                          rows={Math.max(1, Math.min(4, Math.ceil(segment.text.length / 78)))}
+                          value={segment.text}
+                          onChange={(event) => updateSegment(index, event.target.value)}
+                          spellCheck
+                          className="transcript-edit"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="empty-search">
+                    <Search size={20} />
+                    <strong>No matching text</strong>
+                    <span>Try another word or clear the search.</span>
+                  </div>
+                )
               ) : (
                 <div className="empty-state">
                   <div className="empty-orbit"><div><AudioLines size={26} /></div></div>
                   <h3>{isWorking ? "Listening to every detail" : "Your transcript starts here"}</h3>
-                  <p>{isWorking ? phase : "Choose a recording or capture your voice. Your transcription will appear here, with timestamps and editable text."}</p>
+                  <p>{isWorking ? phase : "Choose a recording or capture your voice. Your transcription will appear here, with editable text and export options."}</p>
                   <div className="empty-note"><ShieldCheck size={14} /> Private by design · No cloud processing</div>
                 </div>
               )}
@@ -487,15 +840,61 @@ export default function App() {
 
             <div className="panel-footer justify-between">
               <span className="inline-flex items-center gap-2"><span className="tiny-wave"><i /><i /><i /><i /><i /></span> {phase}</span>
-              <span className="hidden sm:inline">Whisper Tiny · Multilingual · Q8</span>
+              <span className="inline-flex items-center gap-1.5" title="Transcript text is stored only in local browser/app storage">
+                <CheckCircle2 size={13} /> {savedStatus}
+              </span>
             </div>
           </section>
         </div>
 
+        <section className="panel history-panel mt-5 overflow-hidden">
+          <div className="panel-heading">
+            <div>
+              <div className="section-kicker">03 / PRIVATE LIBRARY</div>
+              <h2 className="mt-1 text-[17px] font-semibold tracking-tight text-white">Recent sessions</h2>
+            </div>
+            <div className="history-count"><History size={14} /> {savedSessions.length} saved locally</div>
+          </div>
+          {savedSessions.length ? (
+            <div className="history-list">
+              {savedSessions.slice(0, 8).map((session) => (
+                <div className="history-item" key={session.id}>
+                  <button type="button" className="history-open" onClick={() => loadSavedSession(session)}>
+                    <div className="history-file-icon"><FileText size={16} /></div>
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-[12px] font-semibold text-slate-200">{session.title}</div>
+                      <div className="mt-1 text-[10px] text-slate-500">
+                        {session.segments.length} segments · {session.segments.reduce((sum, item) => sum + (item.text.trim().match(/\S+/g) ?? []).length, 0)} words · {new Date(session.updatedAt).toLocaleString()}
+                      </div>
+                    </div>
+                    {session.id === sessionId && <span className="current-session-tag">OPEN</span>}
+                  </button>
+                  <button
+                    type="button"
+                    className="history-delete"
+                    disabled={session.id === sessionId}
+                    onClick={() => removeSavedSession(session)}
+                    aria-label={"Delete " + session.title}
+                    title={session.id === sessionId ? "Clear the open session before deleting it" : "Delete saved session"}
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="history-empty">
+              <FolderClock size={19} />
+              <span>Your completed transcripts will be saved here automatically on this device.</span>
+            </div>
+          )}
+          <div className="panel-footer"><ShieldCheck size={14} /> Session history contains transcript text only. Original audio files are never stored in the library.</div>
+        </section>
+
         <section className="mt-5 grid grid-cols-1 gap-3 md:grid-cols-3">
           <div className="feature-tile"><div className="feature-icon"><HardDrive size={16} /></div><div><div className="text-[12px] font-semibold text-slate-200">On-device AI</div><div className="mt-1 text-[10px] text-slate-500">No API keys or cloud accounts</div></div></div>
-          <div className="feature-tile"><div className="feature-icon"><AudioLines size={16} /></div><div><div className="text-[12px] font-semibold text-slate-200">Multilingual Whisper</div><div className="mt-1 text-[10px] text-slate-500">Bangla, English, Arabic and more</div></div></div>
-          <div className="feature-tile"><div className="feature-icon"><ShieldCheck size={16} /></div><div><div className="text-[12px] font-semibold text-slate-200">Private workspace</div><div className="mt-1 text-[10px] text-slate-500">Audio stays on your computer</div></div></div>
+          <div className="feature-tile"><div className="feature-icon"><AudioLines size={16} /></div><div><div className="text-[12px] font-semibold text-slate-200">Multilingual Whisper</div><div className="mt-1 text-[10px] text-slate-500">Broad language coverage with Tiny</div></div></div>
+          <div className="feature-tile"><div className="feature-icon"><ShieldCheck size={16} /></div><div><div className="text-[12px] font-semibold text-slate-200">Private workspace</div><div className="mt-1 text-[10px] text-slate-500">Local history · autosave · exports</div></div></div>
         </section>
 
         <footer className="mt-8 flex flex-col items-center justify-between gap-2 border-t border-white/[0.06] pt-5 text-[10px] text-slate-600 sm:flex-row">

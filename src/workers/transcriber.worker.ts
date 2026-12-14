@@ -5,6 +5,7 @@ type InputMessage = {
   type: "transcribe";
   audio: Float32Array;
   language: string;
+  wordTimestamps?: boolean;
 };
 
 type OutputMessage =
@@ -24,6 +25,7 @@ type WhisperOutput = {
 };
 
 const send = (message: OutputMessage) => self.postMessage(message);
+
 type WhisperEngine = (
   audio: Float32Array,
   options: Record<string, unknown>
@@ -39,7 +41,6 @@ let enginePromise: Promise<WhisperEngine> | null = null;
 
 async function getEngine(): Promise<WhisperEngine> {
   if (!enginePromise) {
-    // Never allow the runtime to resolve a model or binary from the network.
     env.allowLocalModels = true;
     env.allowRemoteModels = false;
     env.localModelPath = "/models/";
@@ -81,7 +82,7 @@ function estimateSegments(text: string, duration: number): TranscriptSegment[] {
     const segment = {
       id: index + 1,
       startSec: Number(cursor.toFixed(2)),
-      endSec: Number(Math.max(cursor + 0.35, end).toFixed(2)),
+      endSec: Number(Math.min(duration, Math.max(cursor + 0.12, end)).toFixed(2)),
       text: item,
       estimated: true
     };
@@ -90,16 +91,58 @@ function estimateSegments(text: string, duration: number): TranscriptSegment[] {
   });
 }
 
+function mapTimestampedChunks(
+  chunks: WhisperChunk[],
+  duration: number
+): TranscriptSegment[] {
+  const nonEmpty = chunks.filter((chunk) => (chunk.text ?? "").trim());
+  let cursor = 0;
+
+  return nonEmpty.map((chunk, index) => {
+    const text = (chunk.text ?? "").trim();
+    const pair = chunk.timestamp;
+    const hasStart = Array.isArray(pair) && typeof pair[0] === "number";
+    const hasEnd = Array.isArray(pair) && typeof pair[1] === "number";
+
+    const nextTimedStart = nonEmpty
+      .slice(index + 1)
+      .map((next) => next.timestamp?.[0])
+      .find((value): value is number => typeof value === "number" && value > cursor);
+
+    const proposedStart = hasStart ? pair[0] as number : cursor;
+    const start = Math.min(duration, Math.max(cursor, proposedStart));
+    const fallbackEnd = typeof nextTimedStart === "number"
+      ? nextTimedStart
+      : Math.min(duration, start + 2.5);
+    const proposedEnd = hasEnd ? pair[1] as number : fallbackEnd;
+    const end = Math.min(duration, Math.max(start + 0.12, proposedEnd));
+
+    cursor = end;
+    return {
+      id: index + 1,
+      startSec: Number(start.toFixed(2)),
+      endSec: Number(end.toFixed(2)),
+      text,
+      estimated: !hasStart || !hasEnd
+    };
+  });
+}
+
 self.onmessage = async (event: MessageEvent<InputMessage>) => {
   if (event.data?.type !== "transcribe") return;
   try {
+    const duration = event.data.audio.length / 16000;
+    if (!Number.isFinite(duration) || duration <= 0) {
+      throw new Error("The decoded audio is empty or has an invalid duration.");
+    }
+
     send({ type: "status", message: "Loading Whisper Tiny from local files…" });
     const engine = await getEngine();
 
     send({ type: "status", message: "Transcribing with local CPU inference…" });
     const options: Record<string, unknown> = {
       sampling_rate: 16000,
-      return_timestamps: true,
+      return_timestamps: event.data.wordTimestamps ? "word" : true,
       chunk_length_s: 30,
       stride_length_s: 5,
       task: "transcribe",
@@ -111,37 +154,19 @@ self.onmessage = async (event: MessageEvent<InputMessage>) => {
 
     const output = await engine(event.data.audio, options);
     const fullText = (output.text ?? "").trim();
-    const chunks = Array.isArray(output.chunks) ? output.chunks : [];
+    const timed = mapTimestampedChunks(
+      Array.isArray(output.chunks) ? output.chunks : [],
+      duration
+    );
+    const segments = timed.length ? timed : estimateSegments(fullText, duration);
 
-    let cursor = 0;
-    const timed = chunks
-      .map((chunk, index): TranscriptSegment | null => {
-        const text = (chunk.text ?? "").trim();
-        if (!text) return null;
-        const pair = chunk.timestamp;
-        const hasStart = Array.isArray(pair) && typeof pair[0] === "number";
-        const hasEnd = Array.isArray(pair) && typeof pair[1] === "number";
-        const start = hasStart ? Math.max(cursor, pair[0] as number) : cursor;
-        const end = hasEnd ? Math.max(start + 0.35, pair[1] as number) : event.data.audio.length / 16000;
-        cursor = end;
-        return {
-          id: index + 1,
-          startSec: Number(start.toFixed(2)),
-          endSec: Number(end.toFixed(2)),
-          text: text,
-          estimated: !hasStart || !hasEnd
-        } satisfies TranscriptSegment;
-      })
-      .filter((item): item is TranscriptSegment => item !== null);
-
-    const segments = timed.length ? timed : estimateSegments(fullText, event.data.audio.length / 16000);
     send({ type: "complete", segments: segments, text: fullText });
   } catch (reason) {
     const message = reason instanceof Error ? reason.message : String(reason);
     send({
       type: "error",
       message: message.includes("Could not locate file") || message.includes("404")
-        ? "Offline Whisper model files are incomplete. Run npm run prepare:offline and rebuild Voca."
+        ? "Offline Whisper model files are incomplete. Rebuild Voca with npm run prepare:offline."
         : "Local transcription failed: " + message
     });
   }

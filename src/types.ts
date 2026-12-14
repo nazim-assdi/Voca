@@ -6,6 +6,16 @@ export interface TranscriptSegment {
   estimated?: boolean;
 }
 
+export interface SavedSession {
+  id: string;
+  title: string;
+  sourceFileName: string;
+  language: string;
+  createdAt: number;
+  updatedAt: number;
+  segments: TranscriptSegment[];
+}
+
 export type WorkerReply =
   | { type: "status"; message: string }
   | { type: "progress"; progress?: number; file?: string }
