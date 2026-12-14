@@ -12,6 +12,18 @@ export default defineConfig({
   },
   server: {
     host: "127.0.0.1",
-    strictPort: true
+    strictPort: true,
+    headers: {
+      "Cross-Origin-Opener-Policy": "same-origin",
+      "Cross-Origin-Embedder-Policy": "require-corp",
+      "Origin-Agent-Cluster": "?1"
+    }
+  },
+  preview: {
+    headers: {
+      "Cross-Origin-Opener-Policy": "same-origin",
+      "Cross-Origin-Embedder-Policy": "require-corp",
+      "Origin-Agent-Cluster": "?1"
+    }
   }
 });
