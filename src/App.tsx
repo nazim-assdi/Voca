@@ -430,7 +430,11 @@ export default function App() {
     const shouldFlush = forceFlush || liveStopRequestedRef.current;
     if (availableFrames < targetFrames && !shouldFlush) return;
     if (availableFrames < sampleRate * 0.8) {
-      if (shouldFlush) finishLiveTranscription();
+      if (shouldFlush) {
+        liveChunksRef.current = [];
+        livePendingFramesRef.current = 0;
+        finishLiveTranscription();
+      }
       return;
     }
 
@@ -458,7 +462,11 @@ export default function App() {
       buffer.copyToChannel(windowAudio, 0);
       const samples = resampleTo16k(buffer, { normalize: true });
       if (!samples.length) {
-        if (liveStopRequestedRef.current) finishLiveTranscription();
+        if (liveStopRequestedRef.current) {
+          liveChunksRef.current = [];
+          livePendingFramesRef.current = 0;
+          finishLiveTranscription();
+        }
         return;
       }
       liveInFlightRef.current = true;
