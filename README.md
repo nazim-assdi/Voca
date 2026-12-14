@@ -6,7 +6,8 @@ Voca is a local-first speech transcription studio. Audio is decoded and transcri
 
 - Offline multilingual Whisper Tiny transcription, including Bengali, English, Arabic, Urdu and many additional Whisper languages.
 - Automatic language detection or manually selected spoken language.
-- Microphone recording with a memory-conscious 20-minute session limit.
+- Direct live microphone transcription: speak naturally and see local Whisper results appear continuously, without first making a recording.
+- Optional microphone recording with a memory-conscious 20-minute session limit.
 - Audio normalization option for quiet recordings.
 - Sentence/segment timestamps or Whisper word-level timestamps.
 - Editable transcript with search, autosave and click-to-play timestamp navigation.
@@ -17,7 +18,7 @@ Voca is a local-first speech transcription studio. Audio is decoded and transcri
 ## Desktop and mobile builds
 
 GitHub Actions builds:
-- Windows x64 NSIS installer (Voca Setup 1.2.0.exe).
+- Windows x64 NSIS installer (Voca Setup 1.3.0.exe).
 - Android debug APK (app-debug.apk) for sideloading.
 
 Open the repository's Actions tab and download the Voca-Windows-x64-Installer or Voca-Android-APK artifact. The Android APK is debug-signed for direct testing/sideloading; Play Store publishing requires a separately managed release signing key. The Windows installer is not code-signed and may show a SmartScreen warning.
@@ -65,4 +66,4 @@ The bundled model is onnx-community/whisper-tiny, an ONNX conversion of OpenAI W
 
 ## Privacy
 
-Voca does not upload audio or transcripts. Audio is processed locally. Session history stores transcript text and metadata in the device's IndexedDB; original audio is not copied into that history. The Android package requests microphone permission for recording.
+Voca does not upload audio or transcripts. Audio is processed locally. Session history stores transcript text and metadata in the device's IndexedDB; original audio is not copied into that history. The Android package requests microphone permission for live transcription and recording.
