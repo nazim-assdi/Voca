@@ -60,7 +60,18 @@ async function getEngine(): Promise<WhisperEngine> {
     env.useBrowserCache = true;
     if (env.backends.onnx.wasm) {
       env.backends.onnx.wasm.wasmPaths = "/wasm/";
-      env.backends.onnx.wasm.numThreads = 1;
+      const isolated = typeof crossOriginIsolated !== "undefined"
+        && crossOriginIsolated
+        && typeof SharedArrayBuffer !== "undefined";
+      const logicalCores = typeof navigator !== "undefined" ? navigator.hardwareConcurrency || 2 : 2;
+      const safeThreads = isolated ? Math.max(1, Math.min(4, logicalCores)) : 1;
+      env.backends.onnx.wasm.numThreads = safeThreads;
+      send({
+        type: "status",
+        message: isolated
+          ? "Fast local CPU mode · " + safeThreads + " parallel threads"
+          : "Compatible local CPU mode · single thread"
+      });
     }
 
     const createPipeline = pipeline as unknown as PipelineFactory;
@@ -153,7 +164,7 @@ async function handleMessage(message: InputMessage): Promise<void> {
       chunk_length_s: 30,
       stride_length_s: 5,
       task: "transcribe",
-      max_new_tokens: 256
+      max_new_tokens: isLive ? 128 : 256
     };
     if (message.language && message.language !== "auto") options.language = message.language;
 
