@@ -24,32 +24,46 @@ type WhisperOutput = {
 };
 
 const send = (message: OutputMessage) => self.postMessage(message);
-let enginePromise: ReturnType<typeof pipeline> | null = null;
+type WhisperEngine = (
+  audio: Float32Array,
+  options: Record<string, unknown>
+) => Promise<WhisperOutput>;
 
-async function getEngine() {
+type PipelineFactory = (
+  task: string,
+  model: string,
+  options: Record<string, unknown>
+) => Promise<WhisperEngine>;
+
+let enginePromise: Promise<WhisperEngine> | null = null;
+
+async function getEngine(): Promise<WhisperEngine> {
   if (!enginePromise) {
     // Never allow the runtime to resolve a model or binary from the network.
     env.allowLocalModels = true;
     env.allowRemoteModels = false;
     env.localModelPath = "/models/";
     env.useBrowserCache = true;
-    env.backends.onnx.wasm.wasmPaths = "/wasm/";
-    env.backends.onnx.wasm.numThreads = 1;
+    if (env.backends.onnx.wasm) {
+      env.backends.onnx.wasm.wasmPaths = "/wasm/";
+      env.backends.onnx.wasm.numThreads = 1;
+    }
 
-    enginePromise = pipeline(
+    const createPipeline = pipeline as unknown as PipelineFactory;
+    enginePromise = createPipeline(
       "automatic-speech-recognition",
       "whisper-tiny",
       {
         device: "wasm",
         dtype: "q8",
-        progress_callback: (event: { progress?: number; file?: string }) => {
+        progress_callback: ((event: { progress?: number; file?: string }) => {
           send({
             type: "progress",
             progress: event.progress,
             file: event.file ? event.file.split("/").pop() : undefined
           });
-        }
-      }
+        }) as unknown
+      } as unknown as Record<string, unknown>
     );
   }
   return enginePromise;
@@ -80,10 +94,7 @@ self.onmessage = async (event: MessageEvent<InputMessage>) => {
   if (event.data?.type !== "transcribe") return;
   try {
     send({ type: "status", message: "Loading Whisper Tiny from local files…" });
-    const engine = await getEngine() as unknown as (
-      audio: Float32Array,
-      options: Record<string, unknown>
-    ) => Promise<WhisperOutput>;
+    const engine = await getEngine();
 
     send({ type: "status", message: "Transcribing with local CPU inference…" });
     const options: Record<string, unknown> = {
@@ -104,7 +115,7 @@ self.onmessage = async (event: MessageEvent<InputMessage>) => {
 
     let cursor = 0;
     const timed = chunks
-      .map((chunk, index) => {
+      .map((chunk, index): TranscriptSegment | null => {
         const text = (chunk.text ?? "").trim();
         if (!text) return null;
         const pair = chunk.timestamp;
