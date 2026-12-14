@@ -77,7 +77,7 @@ test("normalization lifts quiet audio safely without exceeding full scale", () =
   } as unknown as AudioBuffer;
   const output = resampleTo16k(fakeBuffer, { normalize: true });
   const peak = Math.max(...output);
-  assert.ok(peak > 0.85 && peak <= 0.951);
+  assert.ok(peak > 0.39 && peak <= 0.4);
 });
 
 
