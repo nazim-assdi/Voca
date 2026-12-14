@@ -6,7 +6,8 @@ Voca is a local-first speech transcription studio. Audio is decoded and transcri
 
 - Offline multilingual Whisper Tiny transcription, including Bengali, English, Arabic, Urdu and many additional Whisper languages.
 - Automatic language detection or manually selected spoken language.
-- Direct live microphone transcription: speak naturally and see local Whisper results appear continuously, without first making a recording.
+- Faster direct live microphone transcription with 5-second rolling audio windows, short overlap and a persistent local Whisper worker.
+- Windows desktop uses up to 4 shared-memory WASM CPU threads when cross-origin isolation is available; otherwise Voca safely uses one compatible thread.
 - Optional microphone recording with a memory-conscious 20-minute session limit.
 - Audio normalization option for quiet recordings.
 - Sentence/segment timestamps or Whisper word-level timestamps.
@@ -18,7 +19,7 @@ Voca is a local-first speech transcription studio. Audio is decoded and transcri
 ## Desktop and mobile builds
 
 GitHub Actions builds:
-- Windows x64 NSIS installer (Voca Setup 1.3.0.exe).
+- Windows x64 NSIS installer (Voca Setup 1.4.0.exe).
 - Android debug APK (app-debug.apk) for sideloading.
 
 Open the repository's Actions tab and download the Voca-Windows-x64-Installer or Voca-Android-APK artifact. The Android APK is debug-signed for direct testing/sideloading; Play Store publishing requires a separately managed release signing key. The Windows installer is not code-signed and may show a SmartScreen warning.
