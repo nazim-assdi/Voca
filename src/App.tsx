@@ -661,10 +661,16 @@ export default function App() {
         }
       }, 500);
     } catch (reason) {
+      releaseLiveInput();
       stream?.getTracks().forEach((track) => track.stop());
       if (audioContext && audioContext.state !== "closed") await audioContext.close().catch(() => undefined);
       worker?.terminate();
       if (liveWorkerRef.current === worker) liveWorkerRef.current = null;
+      if (liveTimerRef.current !== null) window.clearInterval(liveTimerRef.current);
+      liveTimerRef.current = null;
+      liveChunksRef.current = [];
+      livePendingFramesRef.current = 0;
+      liveInFlightRef.current = false;
       liveAudioContextRef.current = null;
       liveStreamRef.current = null;
       liveActiveRef.current = false;
