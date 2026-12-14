@@ -1,0 +1,6 @@
+{
+  "name": "Voca",
+  "description": "Automatic all-language speech and audio transcriber with real-time streaming, file transcription, and instant translation.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
