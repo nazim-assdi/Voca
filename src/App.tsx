@@ -125,6 +125,7 @@ export default function App() {
   const [isRecording, setIsRecording] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
   const [isLiveTranscribing, setIsLiveTranscribing] = useState(false);
+  const [isLiveStarting, setIsLiveStarting] = useState(false);
   const [liveElapsed, setLiveElapsed] = useState(0);
   const [isWorking, setIsWorking] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -143,6 +144,8 @@ export default function App() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
+  const transcriptScrollRef = useRef<HTMLDivElement>(null);
+  const shouldAutoScrollLiveRef = useRef(true);
   const workerRef = useRef<Worker | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -256,6 +259,13 @@ export default function App() {
     [segments]
   );
   const totalDuration = segments.length ? segments[segments.length - 1].endSec : 0;
+  useEffect(() => {
+    const container = transcriptScrollRef.current;
+    if (isLiveTranscribing && container && shouldAutoScrollLiveRef.current) {
+      container.scrollTop = container.scrollHeight;
+    }
+  }, [segments, isLiveTranscribing]);
+
   const visibleSegments = useMemo(() => {
     const query = searchQuery.trim().toLocaleLowerCase();
     return segments.map((segment, index) => ({ segment, index }))
@@ -500,6 +510,7 @@ export default function App() {
   function discardActiveLiveTranscription() {
     micRequestRef.current += 1;
     micStartingRef.current = false;
+    setIsLiveStarting(false);
     liveActiveRef.current = false;
     liveStopRequestedRef.current = false;
     liveInFlightRef.current = false;
@@ -531,6 +542,8 @@ export default function App() {
 
     setError(null);
     micStartingRef.current = true;
+    setIsLiveStarting(true);
+    shouldAutoScrollLiveRef.current = true;
     const requestId = ++micRequestRef.current;
     let stream: MediaStream | null = null;
     let audioContext: AudioContext | null = null;
@@ -682,6 +695,7 @@ export default function App() {
       }
     } finally {
       if (requestId === micRequestRef.current) micStartingRef.current = false;
+      setIsLiveStarting(false);
     }
   }
 
@@ -1041,10 +1055,10 @@ export default function App() {
                 <button
                   type="button"
                   onClick={isLiveTranscribing ? stopLiveTranscription : startLiveTranscription}
-                  disabled={isWorking || isRecording || (!isLiveTranscribing && (!engineReady || micStartingRef.current))}
+                  disabled={isWorking || isRecording || isLiveStarting || (!isLiveTranscribing && !engineReady)}
                   className={isLiveTranscribing ? "live-stop-button" : "live-start-button"}
                 >
-                  {isLiveTranscribing ? <><span className="live-stop-square" /> Stop live</> : <><AudioLines size={15} /> Live Transcribe</>}
+                  {isLiveTranscribing ? <><span className="live-stop-square" /> Stop live</> : isLiveStarting ? <><LoaderCircle size={15} className="animate-spin" /> Starting…</> : <><AudioLines size={15} /> Live Transcribe</>}
                 </button>
               </div>
               {isLiveTranscribing && (
@@ -1159,7 +1173,18 @@ export default function App() {
               <span className="search-count">{searchQuery ? visibleSegments.length + " matches" : "Find · Ctrl+F"}</span>
             </div>
 
-            <div className="transcript-scroll">
+            <div
+              ref={transcriptScrollRef}
+              className="transcript-scroll"
+              role="log"
+              aria-live="polite"
+              aria-relevant="additions text"
+              onScroll={(event) => {
+                const element = event.currentTarget;
+                const distanceFromBottom = element.scrollHeight - element.scrollTop - element.clientHeight;
+                shouldAutoScrollLiveRef.current = distanceFromBottom < 120;
+              }}
+            >
               {segments.length ? (
                 visibleSegments.length ? (
                   <div className="space-y-1.5">
