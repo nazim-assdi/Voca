@@ -6,11 +6,18 @@ import {
   Sun, Trash2, Upload, X
 } from "lucide-react";
 import type { SavedSession, TranscriptSegment, WorkerReply } from "./types";
-import { formatClock, resampleTo16kAsync } from "./utils/audio";
+import { formatClock, resampleTo16k, resampleTo16kAsync } from "./utils/audio";
 import { formatJson, formatSrt, formatTxt, formatVtt } from "./utils/exports";
 import { deleteSavedSession, listSavedSessions, saveSession } from "./utils/storage";
 
 type Theme = "dark" | "light";
+type LiveWorkerReply = WorkerReply | {
+  type: "live-complete";
+  segments: TranscriptSegment[];
+  text: string;
+  windowStartSec: number;
+  discardBeforeSec: number;
+} | { type: "live-error"; message: string };
 
 const MAX_AUDIO_BYTES = 150 * 1024 * 1024;
 const MAX_RECORDING_SECONDS = 20 * 60;
@@ -117,6 +124,8 @@ export default function App() {
   const [segments, setSegments] = useState<TranscriptSegment[]>([]);
   const [isRecording, setIsRecording] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
+  const [isLiveTranscribing, setIsLiveTranscribing] = useState(false);
+  const [liveElapsed, setLiveElapsed] = useState(0);
   const [isWorking, setIsWorking] = useState(false);
   const [progress, setProgress] = useState(0);
   const [phase, setPhase] = useState("Ready for offline transcription");
@@ -142,6 +151,22 @@ export default function App() {
   const micRequestRef = useRef(0);
   const micStartingRef = useRef(false);
   const jobRequestRef = useRef(0);
+  const liveWorkerRef = useRef<Worker | null>(null);
+  const liveAudioContextRef = useRef<AudioContext | null>(null);
+  const liveProcessorRef = useRef<ScriptProcessorNode | null>(null);
+  const liveSourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
+  const liveMuteRef = useRef<GainNode | null>(null);
+  const liveStreamRef = useRef<MediaStream | null>(null);
+  const liveTimerRef = useRef<number | null>(null);
+  const liveChunksRef = useRef<Float32Array[]>([]);
+  const livePendingFramesRef = useRef(0);
+  const liveSampleRateRef = useRef(48000);
+  const liveProcessedSecondsRef = useRef(0);
+  const liveInFlightRef = useRef(false);
+  const liveActiveRef = useRef(false);
+  const liveStopRequestedRef = useRef(false);
+  const liveStartTimestampRef = useRef(0);
+  const liveSegmentIdRef = useRef(0);
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", theme === "dark");
@@ -208,8 +233,20 @@ export default function App() {
   useEffect(() => {
     return () => {
       workerRef.current?.terminate();
+      liveWorkerRef.current?.terminate();
       if (recordTimerRef.current !== null) window.clearInterval(recordTimerRef.current);
+      if (liveTimerRef.current !== null) window.clearInterval(liveTimerRef.current);
       streamRef.current?.getTracks().forEach((track) => track.stop());
+      liveStreamRef.current?.getTracks().forEach((track) => track.stop());
+      if (liveProcessorRef.current) {
+        liveProcessorRef.current.onaudioprocess = null;
+        liveProcessorRef.current.disconnect();
+      }
+      liveSourceRef.current?.disconnect();
+      liveMuteRef.current?.disconnect();
+      if (liveAudioContextRef.current && liveAudioContextRef.current.state !== "closed") {
+        void liveAudioContextRef.current.close().catch(() => undefined);
+      }
       if (recorderRef.current && recorderRef.current.state !== "inactive") recorderRef.current.stop();
     };
   }, []);
@@ -245,7 +282,7 @@ export default function App() {
 
   function acceptFile(file?: File) {
     if (!file) return;
-    if (isWorking || isRecording || micStartingRef.current) {
+    if (isWorking || isRecording || isLiveTranscribing || liveStopRequestedRef.current || micStartingRef.current) {
       setError("Stop the current recording or transcription before choosing another file.");
       return;
     }
@@ -279,7 +316,7 @@ export default function App() {
       setError("Microphone recording is not available in this browser. Use the audio file option instead.");
       return;
     }
-    if (micStartingRef.current || isRecording || isWorking) return;
+    if (micStartingRef.current || isRecording || isWorking || isLiveTranscribing) return;
     micStartingRef.current = true;
     const requestId = ++micRequestRef.current;
     try {
@@ -350,6 +387,290 @@ export default function App() {
     }
   }
 
+  function releaseLiveInput() {
+    if (liveProcessorRef.current) {
+      liveProcessorRef.current.onaudioprocess = null;
+      liveProcessorRef.current.disconnect();
+      liveProcessorRef.current = null;
+    }
+    liveSourceRef.current?.disconnect();
+    liveSourceRef.current = null;
+    liveMuteRef.current?.disconnect();
+    liveMuteRef.current = null;
+    liveStreamRef.current?.getTracks().forEach((track) => track.stop());
+    liveStreamRef.current = null;
+  }
+
+  function finishLiveTranscription() {
+    if (liveInFlightRef.current || livePendingFramesRef.current > 0) return;
+    liveStopRequestedRef.current = false;
+    liveActiveRef.current = false;
+    liveWorkerRef.current?.terminate();
+    liveWorkerRef.current = null;
+    if (liveTimerRef.current !== null) window.clearInterval(liveTimerRef.current);
+    liveTimerRef.current = null;
+    if (liveAudioContextRef.current && liveAudioContextRef.current.state !== "closed") {
+      void liveAudioContextRef.current.close().catch(() => undefined);
+    }
+    liveAudioContextRef.current = null;
+    setIsLiveTranscribing(false);
+    setPhase("Live transcription complete · saved locally");
+    setSavedStatus("Saving on this device…");
+  }
+
+  function processLivePending(forceFlush = false) {
+    const worker = liveWorkerRef.current;
+    const audioContext = liveAudioContextRef.current;
+    if (liveInFlightRef.current || !worker || !audioContext) return;
+    if (!liveActiveRef.current && !liveStopRequestedRef.current) return;
+
+    const sampleRate = liveSampleRateRef.current;
+    const targetFrames = sampleRate * 8;
+    const availableFrames = livePendingFramesRef.current;
+    const shouldFlush = forceFlush || liveStopRequestedRef.current;
+    if (availableFrames < targetFrames && !shouldFlush) return;
+    if (availableFrames < sampleRate * 0.8) {
+      if (shouldFlush) finishLiveTranscription();
+      return;
+    }
+
+    const combined = new Float32Array(availableFrames);
+    let offset = 0;
+    for (const chunk of liveChunksRef.current) {
+      combined.set(chunk, offset);
+      offset += chunk.length;
+    }
+
+    const windowFrames = Math.min(combined.length, targetFrames);
+    const finalWindow = shouldFlush && combined.length <= targetFrames;
+    const overlapFrames = finalWindow ? 0 : Math.min(Math.floor(sampleRate), Math.floor(windowFrames / 6));
+    const consumedFrames = Math.max(1, windowFrames - overlapFrames);
+    const windowAudio = combined.slice(0, windowFrames);
+    const remaining = combined.slice(consumedFrames);
+    liveChunksRef.current = remaining.length ? [remaining] : [];
+    livePendingFramesRef.current = remaining.length;
+    const windowStartSec = liveProcessedSecondsRef.current;
+    liveProcessedSecondsRef.current += consumedFrames / sampleRate;
+    const discardBeforeSec = windowStartSec > 0 ? (overlapFrames / sampleRate || 1) : 0;
+
+    try {
+      const buffer = audioContext.createBuffer(1, windowAudio.length, sampleRate);
+      buffer.copyToChannel(windowAudio, 0);
+      const samples = resampleTo16k(buffer, { normalize: true });
+      if (!samples.length) {
+        if (liveStopRequestedRef.current) finishLiveTranscription();
+        return;
+      }
+      liveInFlightRef.current = true;
+      setPhase(liveStopRequestedRef.current ? "Finishing the last words…" : "Transcribing live speech locally…");
+      worker.postMessage({
+        type: "live-transcribe",
+        audio: samples,
+        language,
+        windowStartSec,
+        discardBeforeSec
+      }, [samples.buffer as ArrayBuffer]);
+    } catch (reason) {
+      liveInFlightRef.current = false;
+      const message = reason instanceof Error ? reason.message : "Could not prepare the microphone audio.";
+      setError(message);
+      discardActiveLiveTranscription();
+    }
+  }
+
+  function stopLiveTranscription() {
+    if (!liveActiveRef.current || liveStopRequestedRef.current) return;
+    liveActiveRef.current = false;
+    liveStopRequestedRef.current = true;
+    releaseLiveInput();
+    if (liveTimerRef.current !== null) window.clearInterval(liveTimerRef.current);
+    liveTimerRef.current = null;
+    setPhase("Finishing the last words…");
+    processLivePending(true);
+  }
+
+  function discardActiveLiveTranscription() {
+    micRequestRef.current += 1;
+    micStartingRef.current = false;
+    liveActiveRef.current = false;
+    liveStopRequestedRef.current = false;
+    liveInFlightRef.current = false;
+    liveChunksRef.current = [];
+    livePendingFramesRef.current = 0;
+    liveWorkerRef.current?.terminate();
+    liveWorkerRef.current = null;
+    releaseLiveInput();
+    if (liveTimerRef.current !== null) window.clearInterval(liveTimerRef.current);
+    liveTimerRef.current = null;
+    if (liveAudioContextRef.current && liveAudioContextRef.current.state !== "closed") {
+      void liveAudioContextRef.current.close().catch(() => undefined);
+    }
+    liveAudioContextRef.current = null;
+    setIsLiveTranscribing(false);
+    setLiveElapsed(0);
+  }
+
+  async function startLiveTranscription() {
+    if (liveActiveRef.current || liveStopRequestedRef.current || isWorking || isRecording || micStartingRef.current) return;
+    if (!engineReady) {
+      setError("The local Whisper model is not ready. Rebuild Voca with the offline model setup first.");
+      return;
+    }
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setError("Live microphone access is unavailable here. Check microphone permission or use the audio file option.");
+      return;
+    }
+
+    setError(null);
+    micStartingRef.current = true;
+    const requestId = ++micRequestRef.current;
+    let stream: MediaStream | null = null;
+    let audioContext: AudioContext | null = null;
+    let worker: Worker | null = null;
+
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+      });
+      if (requestId !== micRequestRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+
+      audioContext = new AudioContext();
+      await audioContext.resume();
+      if (requestId !== micRequestRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        await audioContext.close().catch(() => undefined);
+        return;
+      }
+
+      worker = new Worker(new URL("./workers/transcriber.worker.ts", import.meta.url), { type: "module" });
+      liveWorkerRef.current = worker;
+      liveAudioContextRef.current = audioContext;
+      liveStreamRef.current = stream;
+      liveSampleRateRef.current = audioContext.sampleRate;
+      liveChunksRef.current = [];
+      livePendingFramesRef.current = 0;
+      liveProcessedSecondsRef.current = 0;
+      liveInFlightRef.current = false;
+      liveSegmentIdRef.current = 0;
+      liveStopRequestedRef.current = false;
+      liveActiveRef.current = true;
+      liveStartTimestampRef.current = Date.now();
+
+      const now = Date.now();
+      setSelectedFile(null);
+      setSegments([]);
+      setSessionId(createId());
+      setSessionCreatedAt(now);
+      setSessionTitle("Live transcript");
+      setSourceFileName("Live microphone");
+      setSearchQuery("");
+      setLiveElapsed(0);
+      setProgress(0);
+      setIsLiveTranscribing(true);
+      setPhase("Listening · speak naturally");
+      setSavedStatus("Live transcript autosaves on this device");
+
+      worker.onmessage = (event: MessageEvent<LiveWorkerReply>) => {
+        const message = event.data;
+        if (message.type === "status") {
+          setPhase(message.message);
+        } else if (message.type === "progress") {
+          if (message.file) setPhase("Loading local Whisper · " + message.file);
+        } else if (message.type === "live-complete") {
+          liveInFlightRef.current = false;
+          const accepted = message.segments.filter((segment) =>
+            message.windowStartSec === 0 || segment.startSec >= message.discardBeforeSec
+          );
+          const mapped = accepted.map((segment) => ({
+            ...segment,
+            id: ++liveSegmentIdRef.current,
+            startSec: Number((segment.startSec + message.windowStartSec).toFixed(2)),
+            endSec: Number((segment.endSec + message.windowStartSec).toFixed(2))
+          }));
+          if (mapped.length) setSegments((current) => [...current, ...mapped]);
+          if (liveStopRequestedRef.current) {
+            setPhase("Finishing the last words…");
+            processLivePending(true);
+          } else {
+            setPhase("Listening · " + formatClock(Math.floor((Date.now() - liveStartTimestampRef.current) / 1000)));
+            processLivePending(false);
+          }
+        } else if (message.type === "live-error" || message.type === "error") {
+          setError(message.message);
+          liveInFlightRef.current = false;
+          discardActiveLiveTranscription();
+          setPhase("Live transcription stopped");
+        } else if (message.type === "complete") {
+          setError("The live transcription worker returned an unexpected response.");
+          discardActiveLiveTranscription();
+        }
+      };
+      worker.onerror = (event) => {
+        setError(event.message || "The local live transcription engine stopped unexpectedly.");
+        discardActiveLiveTranscription();
+        setPhase("Live transcription stopped");
+      };
+
+      const source = audioContext.createMediaStreamSource(stream);
+      const processor = audioContext.createScriptProcessor(4096, 1, 1);
+      const mute = audioContext.createGain();
+      mute.gain.value = 0;
+      liveSourceRef.current = source;
+      liveProcessorRef.current = processor;
+      liveMuteRef.current = mute;
+
+      processor.onaudioprocess = (event) => {
+        if (!liveActiveRef.current) return;
+        const input = event.inputBuffer.getChannelData(0);
+        const copy = new Float32Array(input.length);
+        copy.set(input);
+        liveChunksRef.current.push(copy);
+        livePendingFramesRef.current += copy.length;
+
+        const elapsed = Math.floor((Date.now() - liveStartTimestampRef.current) / 1000);
+        setLiveElapsed(elapsed);
+        if (elapsed >= MAX_RECORDING_SECONDS) {
+          setError("The 20-minute live transcription limit was reached.");
+          stopLiveTranscription();
+          return;
+        }
+        processLivePending(false);
+      };
+
+      source.connect(processor);
+      processor.connect(mute);
+      mute.connect(audioContext.destination);
+
+      liveTimerRef.current = window.setInterval(() => {
+        const elapsed = Math.floor((Date.now() - liveStartTimestampRef.current) / 1000);
+        setLiveElapsed(elapsed);
+        if (elapsed >= MAX_RECORDING_SECONDS && liveActiveRef.current) {
+          setError("The 20-minute live transcription limit was reached.");
+          stopLiveTranscription();
+        }
+      }, 500);
+    } catch (reason) {
+      stream?.getTracks().forEach((track) => track.stop());
+      if (audioContext && audioContext.state !== "closed") await audioContext.close().catch(() => undefined);
+      worker?.terminate();
+      if (liveWorkerRef.current === worker) liveWorkerRef.current = null;
+      liveAudioContextRef.current = null;
+      liveStreamRef.current = null;
+      liveActiveRef.current = false;
+      liveStopRequestedRef.current = false;
+      setIsLiveTranscribing(false);
+      if (requestId === micRequestRef.current) {
+        const message = reason instanceof Error ? reason.message : "Could not start live transcription.";
+        setError("Live transcription could not start: " + message);
+      }
+    } finally {
+      if (requestId === micRequestRef.current) micStartingRef.current = false;
+    }
+  }
+
   function stopRecording() {
     const recorder = recorderRef.current;
     if (recorder && recorder.state !== "inactive") recorder.stop();
@@ -365,7 +686,7 @@ export default function App() {
   }
 
   async function transcribe() {
-    if (!selectedFile || isWorking) return;
+    if (!selectedFile || isWorking || isLiveTranscribing || liveStopRequestedRef.current) return;
     const jobId = ++jobRequestRef.current;
     const isCurrentJob = () => jobRequestRef.current === jobId;
     setError(null);
@@ -542,6 +863,7 @@ export default function App() {
   }
 
   function loadSavedSession(session: SavedSession) {
+    discardActiveLiveTranscription();
     discardActiveRecording();
     cancelJob();
     setSelectedFile(null);
@@ -570,6 +892,7 @@ export default function App() {
   }
 
   function clearSession() {
+    discardActiveLiveTranscription();
     discardActiveRecording();
     cancelJob();
     setSelectedFile(null);
@@ -681,10 +1004,42 @@ export default function App() {
                     <div className="mt-1 text-[11px] text-slate-500">{isRecording ? "Recording locally · " + formatClock(recordSeconds) : "Up to 20 minutes · transcribe when ready"}</div>
                   </div>
                 </div>
-                <button type="button" onClick={isRecording ? stopRecording : startRecording} disabled={isWorking} className={isRecording ? "record-stop" : "record-start"}>
+                <button type="button" onClick={isRecording ? stopRecording : startRecording} disabled={isWorking || isLiveTranscribing} className={isRecording ? "record-stop" : "record-start"}>
                   {isRecording ? <><span className="record-square" /> Stop</> : <><Mic size={14} /> Record</>}
                 </button>
               </div>
+
+              <div className="live-card mt-3">
+                <div className="flex min-w-0 items-center gap-3">
+                  <div className={"live-icon " + (isLiveTranscribing ? "live-icon-active" : "")}>
+                    <AudioLines size={19} />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <div className="text-[13px] font-semibold text-slate-100">Live transcription</div>
+                      {isLiveTranscribing && <span className="live-label"><span /> LIVE</span>}
+                    </div>
+                    <div className="mt-1 text-[11px] text-slate-500">
+                      {isLiveTranscribing ? "Speak now · " + formatClock(liveElapsed) : "Talk naturally · words appear as you speak"}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={isLiveTranscribing ? stopLiveTranscription : startLiveTranscription}
+                  disabled={isWorking || isRecording || (!isLiveTranscribing && (!engineReady || micStartingRef.current))}
+                  className={isLiveTranscribing ? "live-stop-button" : "live-start-button"}
+                >
+                  {isLiveTranscribing ? <><span className="live-stop-square" /> Stop live</> : <><AudioLines size={15} /> Live Transcribe</>}
+                </button>
+              </div>
+              {isLiveTranscribing && (
+                <div className="live-status mt-2">
+                  <span className="status-dot" />
+                  <span className="min-w-0 flex-1 truncate">{phase}</span>
+                  <span className="tabular-nums">{formatClock(liveElapsed)}</span>
+                </div>
+              )}
 
               {selectedFile && (
                 <div className="file-card mt-5">
@@ -702,7 +1057,7 @@ export default function App() {
               <div className="mt-6">
                 <label htmlFor="language" className="mb-2 block text-[11px] font-semibold uppercase tracking-[0.13em] text-slate-500">Spoken language</label>
                 <div className="select-wrap">
-                  <select id="language" value={language} onChange={(event) => setLanguage(event.target.value)} disabled={isWorking}>
+                  <select id="language" value={language} onChange={(event) => setLanguage(event.target.value)} disabled={isWorking || isLiveTranscribing}>
                     {LANGUAGES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                   </select>
                   <ChevronDown size={15} />
@@ -712,11 +1067,11 @@ export default function App() {
 
               <div className="processing-options mt-4">
                 <label className="option-row">
-                  <input type="checkbox" checked={normalizeAudio} onChange={(event) => setNormalizeAudio(event.target.checked)} disabled={isWorking} />
+                  <input type="checkbox" checked={normalizeAudio} onChange={(event) => setNormalizeAudio(event.target.checked)} disabled={isWorking || isLiveTranscribing} />
                   <span><strong>Normalize audio</strong><small>Gently lifts quiet recordings before recognition</small></span>
                 </label>
                 <label className="option-row">
-                  <input type="checkbox" checked={wordTimestamps} onChange={(event) => setWordTimestamps(event.target.checked)} disabled={isWorking} />
+                  <input type="checkbox" checked={wordTimestamps} onChange={(event) => setWordTimestamps(event.target.checked)} disabled={isWorking || isLiveTranscribing} />
                   <span><strong>Word-level timestamps</strong><small>More precise cue timing · creates more editable rows</small></span>
                 </label>
               </div>
