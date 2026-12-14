@@ -1,0 +1,12 @@
+{
+  "appId": "com.ntech.voca",
+  "appName": "Voca",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https",
+    "cleartext": false
+  },
+  "android": {
+    "allowMixedContent": false
+  }
+}

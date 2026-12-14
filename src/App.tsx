@@ -74,7 +74,7 @@ export default function App() {
 
   useEffect(() => {
     let active = true;
-    fetch("/models/whisper-tiny/config.json", { method: "HEAD", cache: "no-store" })
+    fetch("/models/whisper-tiny/config.json", { cache: "no-store" })
       .then((response) => { if (active) setEngineReady(response.ok); })
       .catch(() => { if (active) setEngineReady(false); });
     if (import.meta.env.PROD && "serviceWorker" in navigator) {
