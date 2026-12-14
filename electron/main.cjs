@@ -67,6 +67,10 @@ function startLocalServer() {
     const extension = path.extname(target).toLowerCase();
     response.setHeader("Content-Type", MIME[extension] || "application/octet-stream");
     response.setHeader("X-Content-Type-Options", "nosniff");
+    // Enable cross-origin isolation so ONNX Runtime can use shared-memory WASM threads.
+    response.setHeader("Cross-Origin-Opener-Policy", "same-origin");
+    response.setHeader("Cross-Origin-Embedder-Policy", "require-corp");
+    response.setHeader("Origin-Agent-Cluster", "?1");
     response.setHeader("Referrer-Policy", "no-referrer");
     response.setHeader(
       "Content-Security-Policy",
