@@ -435,7 +435,7 @@ export default function App() {
     if (!liveActiveRef.current && !liveStopRequestedRef.current) return;
 
     const sampleRate = liveSampleRateRef.current;
-    const targetFrames = sampleRate * 8;
+    const targetFrames = sampleRate * 5;
     const availableFrames = livePendingFramesRef.current;
     const shouldFlush = forceFlush || liveStopRequestedRef.current;
     if (availableFrames < targetFrames && !shouldFlush) return;
@@ -457,7 +457,7 @@ export default function App() {
 
     const windowFrames = Math.min(combined.length, targetFrames);
     const finalWindow = shouldFlush && combined.length <= targetFrames;
-    const overlapFrames = finalWindow ? 0 : Math.min(Math.floor(sampleRate), Math.floor(windowFrames / 6));
+    const overlapFrames = finalWindow ? 0 : Math.min(Math.floor(sampleRate * 0.6), Math.floor(windowFrames / 5));
     const consumedFrames = Math.max(1, windowFrames - overlapFrames);
     const windowAudio = combined.slice(0, windowFrames);
     const remaining = combined.slice(consumedFrames);
