@@ -11,6 +11,7 @@ import { formatJson, formatSrt, formatTxt, formatVtt } from "./utils/exports";
 import { deleteSavedSession, listSavedSessions, saveSession } from "./utils/storage";
 
 type Theme = "dark" | "light";
+type AppScreen = "home" | "live" | "file" | "record" | "history";
 type LiveWorkerReply = WorkerReply | {
   type: "live-complete";
   segments: TranscriptSegment[];
@@ -140,6 +141,8 @@ function inspectAudioDuration(file: File): Promise<number> {
 }
 
 export default function App() {
+  const [screen, setScreen] = useState<AppScreen>("home");
+  const [showTranslationInfo, setShowTranslationInfo] = useState(false);
   const [theme, setTheme] = useState<Theme>(() => {
     try { return localStorage.getItem("voca_theme") === "light" ? "light" : "dark"; }
     catch { return "dark"; }
@@ -340,6 +343,8 @@ export default function App() {
       return;
     }
     setSelectedFile(file);
+    setScreen("file");
+    setShowTranslationInfo(false);
     setSegments([]);
     setSessionId(null);
     setSessionCreatedAt(0);
@@ -351,6 +356,7 @@ export default function App() {
   }
 
   async function startRecording() {
+    setScreen("record");
     setError(null);
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
       setError("Microphone recording is not available in this browser. Use the audio file option instead.");
@@ -379,6 +385,7 @@ export default function App() {
           const extension = blob.type.includes("mp4") ? "m4a" : blob.type.includes("ogg") ? "ogg" : "webm";
           const file = new File([blob], "Voca-recording-" + new Date().toISOString().replace(/[:.]/g, "-") + "." + extension, { type: blob.type });
           setSelectedFile(file);
+          setScreen("file");
           setSegments([]);
           setSessionId(null);
           setSessionCreatedAt(0);
@@ -573,6 +580,8 @@ export default function App() {
     }
 
     setError(null);
+    setScreen("live");
+    setShowTranslationInfo(false);
     micStartingRef.current = true;
     setIsLiveStarting(true);
     shouldAutoScrollLiveRef.current = true;
@@ -758,6 +767,8 @@ export default function App() {
 
   async function transcribe() {
     if (!selectedFile || isWorking || isLiveTranscribing || liveStopRequestedRef.current) return;
+    setScreen("file");
+    setShowTranslationInfo(false);
     const jobId = ++jobRequestRef.current;
     const isCurrentJob = () => jobRequestRef.current === jobId;
     setError(null);
@@ -934,6 +945,8 @@ export default function App() {
   }
 
   function loadSavedSession(session: SavedSession) {
+    setScreen("file");
+    setShowTranslationInfo(false);
     discardActiveLiveTranscription();
     discardActiveRecording();
     cancelJob();
@@ -963,6 +976,8 @@ export default function App() {
   }
 
   function clearSession() {
+    setScreen("home");
+    setShowTranslationInfo(false);
     discardActiveLiveTranscription();
     discardActiveRecording();
     cancelJob();
