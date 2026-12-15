@@ -274,6 +274,10 @@ export default function App() {
 
   useEffect(() => {
     return () => {
+      // Invalidate pending getUserMedia, AudioContext resume and file decode work.
+      micRequestRef.current += 1;
+      jobRequestRef.current += 1;
+      micStartingRef.current = false;
       workerRef.current?.terminate();
       liveWorkerRef.current?.terminate();
       if (recordTimerRef.current !== null) window.clearInterval(recordTimerRef.current);
@@ -289,7 +293,11 @@ export default function App() {
       if (liveAudioContextRef.current && liveAudioContextRef.current.state !== "closed") {
         void liveAudioContextRef.current.close().catch(() => undefined);
       }
-      if (recorderRef.current && recorderRef.current.state !== "inactive") recorderRef.current.stop();
+      if (recorderRef.current) {
+        recorderRef.current.ondataavailable = null;
+        recorderRef.current.onstop = null;
+        if (recorderRef.current.state !== "inactive") recorderRef.current.stop();
+      }
     };
   }, []);
 
