@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { formatClock, resampleTo16k, resampleTo16kAsync } from "./audio";
 import { formatJson, formatSrt, formatTxt, formatVtt } from "./exports";
 import type { TranscriptSegment } from "../types";
-import { mapLiveWindowSegments, removeLiveTextOverlap, shouldWaitForLiveWindow, takeLiveWindow } from "./live";
+import { getLiveWindowSettings, mapLiveWindowSegments, removeLiveTextOverlap, shouldWaitForLiveWindow, takeLiveWindow } from "./live";
 
 const sample: TranscriptSegment[] = [
   { id: 1, startSec: 0, endSec: 2.4, text: "Hello world." },
@@ -189,4 +189,30 @@ test("live capture waits for a useful window but always flushes a short final ph
   assert.equal(shouldWaitForLiveWindow(4000, 16000, true), false);
   assert.equal(shouldWaitForLiveWindow(16000, 16000, false), false);
   assert.equal(shouldWaitForLiveWindow(0, 16000, true), false);
+});
+
+
+test("balanced live mode publishes transcript windows more frequently", () => {
+  assert.deepEqual(getLiveWindowSettings("balanced"), {
+    targetSeconds: 3,
+    overlapSeconds: 0.6
+  });
+  assert.deepEqual(getLiveWindowSettings("accurate"), {
+    targetSeconds: 6,
+    overlapSeconds: 1
+  });
+});
+
+test("balanced live window is emitted after three seconds and advances with overlap", () => {
+  const sampleRate = 16000;
+  const chunks = [new Float32Array(sampleRate * 3)];
+  const waiting = takeLiveWindow(chunks, sampleRate * 2.9, sampleRate, 3, 0.6, false);
+  assert.equal(waiting, null);
+
+  const window = takeLiveWindow(chunks, sampleRate * 3, sampleRate, 3, 0.6, false);
+  assert.ok(window);
+  assert.equal(window.audio.length, sampleRate * 3);
+  assert.equal(window.overlapFrames, Math.floor(sampleRate * 0.6));
+  assert.equal(window.consumedFrames, sampleRate * 2.4);
+  assert.equal(window.remainingFrames, sampleRate * 0.6);
 });

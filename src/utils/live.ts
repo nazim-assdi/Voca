@@ -1,5 +1,21 @@
 import type { TranscriptSegment } from "../types";
 
+export interface LiveWindowSettings {
+  targetSeconds: number;
+  overlapSeconds: number;
+}
+
+/**
+ * Balanced mode emits fresh live text more frequently without making the
+ * Whisper input so short that ordinary phrases lose useful context.
+ * Accurate mode keeps a longer context window for difficult speech.
+ */
+export function getLiveWindowSettings(quality: "balanced" | "accurate"): LiveWindowSettings {
+  return quality === "accurate"
+    ? { targetSeconds: 6, overlapSeconds: 1 }
+    : { targetSeconds: 3, overlapSeconds: 0.6 };
+}
+
 export interface LiveWindow {
   audio: Float32Array;
   remainingChunks: Float32Array[];
