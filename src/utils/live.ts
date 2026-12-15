@@ -105,3 +105,65 @@ export function mapLiveWindowSegments(
       };
     });
 }
+
+
+interface TextToken {
+  value: string;
+  end: number;
+}
+
+function tokenizeSpeech(text: string): TextToken[] {
+  const matches = text.matchAll(/[\\p{L}\\p{M}\\p{N}]+(?:['’][\\p{L}\\p{M}\\p{N}]+)*/gu);
+  return Array.from(matches, (match) => ({
+    value: match[0].normalize("NFKC").toLocaleLowerCase(),
+    end: (match.index ?? 0) + match[0].length
+  }));
+}
+
+/**
+ * Trims exact repeated words at a rolling-window boundary. It only compares
+ * the previous transcript suffix with the next segment prefix, so it does not
+ * rewrite text elsewhere in the transcript.
+ */
+export function removeLiveTextOverlap(
+  previous: TranscriptSegment[],
+  incoming: TranscriptSegment[]
+): TranscriptSegment[] {
+  let previousTokens = tokenizeSpeech(previous.slice(-8).map((item) => item.text).join(" "));
+  const result: TranscriptSegment[] = [];
+
+  for (const segment of incoming) {
+    const tokens = tokenizeSpeech(segment.text);
+    let overlap = 0;
+    const maxOverlap = Math.min(20, previousTokens.length, tokens.length);
+
+    for (let count = maxOverlap; count > 0; count--) {
+      let matches = true;
+      for (let index = 0; index < count; index++) {
+        if (previousTokens[previousTokens.length - count + index].value !== tokens[index].value) {
+          matches = false;
+          break;
+        }
+      }
+      if (matches) {
+        overlap = count;
+        break;
+      }
+    }
+
+    let text = segment.text;
+    if (overlap > 0) {
+      text = text.slice(tokens[overlap - 1].end).replace(/^[\\s,;:!?،؛।.…—–-]+/u, "");
+    }
+
+    if (text.trim()) {
+      result.push({ ...segment, text });
+      previousTokens = [
+        ...previousTokens,
+        ...tokenizeSpeech(text)
+      ].slice(-60);
+    }
+  }
+
+  return result;
+}
