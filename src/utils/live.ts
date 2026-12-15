@@ -160,3 +160,14 @@ export function removeLiveTextOverlap(
     : incoming.slice(1);
   return result;
 }
+
+/** Wait for a useful audio batch while listening, but never discard a short final tail. */
+export function shouldWaitForLiveWindow(
+  availableFrames: number,
+  sampleRate: number,
+  shouldFlush: boolean
+): boolean {
+  if (!Number.isFinite(availableFrames) || availableFrames <= 0) return false;
+  if (!Number.isFinite(sampleRate) || sampleRate <= 0) return false;
+  return !shouldFlush && availableFrames < sampleRate * 0.8;
+}
