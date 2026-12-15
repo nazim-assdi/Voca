@@ -644,6 +644,18 @@ export default function App() {
   }
 
   function cancelLiveStart() {
+    if (onlineLiveRef.current && onlineRecognitionRef.current) {
+      onlineLiveRef.current = false;
+      liveActiveRef.current = false;
+      try { onlineRecognitionRef.current.abort(); } catch { /* already stopped */ }
+      onlineRecognitionRef.current = null;
+      setIsLiveStarting(false);
+      setIsLiveTranscribing(false);
+      setError(null);
+      setPhase("Live start cancelled");
+      setScreen("home");
+      return;
+    }
     if (!isLiveStarting || liveActiveRef.current) return;
     micRequestRef.current += 1;
     micStartingRef.current = false;
@@ -684,7 +696,7 @@ export default function App() {
           const result = event.results[i];
           const text = String(result?.[0]?.transcript || "").trim();
           if (!text) continue;
-          const duration = Math.max(1, text.split(/\\s+/u).length * 0.38);
+          const duration = Math.max(1, text.split(/\s+/u).length * 0.38);
           next.push({
             id: next.length + 1,
             startSec: Number(cursor.toFixed(2)),
@@ -717,7 +729,6 @@ export default function App() {
         setPhase(liveSegmentIdRef.current ? "Online transcription complete · saved locally" : "Online transcription ended");
         if (!liveSegmentIdRef.current) setError((current) => current || "No speech was recognized. Check your internet connection and microphone.");
       };
-      recognition.start();
       setIsLiveStarting(true);
       setScreen("live");
       setError(null);
@@ -733,6 +744,7 @@ export default function App() {
       setLiveElapsed(0);
       setProgress(0);
       setSavedStatus("Transcript autosaves on this device");
+      recognition.start();
       return true;
     } catch (reason) {
       onlineLiveRef.current = false;
