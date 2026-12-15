@@ -998,9 +998,49 @@ export default function App() {
               </div>
               <div className="panel-icon"><FileAudio size={18} /></div>
             </div>
-            <div className="p-5 sm:p-6">
+            <div className="capture-body p-5 sm:p-6">
+              <div className="live-card live-card-primary">
+                <div className="live-card-copy">
+                  <div className={"live-icon " + (isLiveTranscribing ? "live-icon-active" : "")}>
+                    <AudioLines size={20} />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="live-title-line">
+                      <span className="live-title">Live transcription</span>
+                      {isLiveTranscribing && <span className="live-label"><span /> LIVE</span>}
+                      {!isLiveTranscribing && <span className="accuracy-tag">ON DEVICE</span>}
+                    </div>
+                    <p className="live-description">
+                      {isLiveTranscribing
+                        ? "Speak naturally. Your words appear here as they are processed."
+                        : "Start speaking. No recording file is created."}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={isLiveTranscribing ? stopLiveTranscription : startLiveTranscription}
+                  disabled={isWorking || isRecording || isLiveStarting || (!isLiveTranscribing && !engineReady)}
+                  className={isLiveTranscribing ? "live-stop-button live-main-action" : "live-start-button live-main-action"}
+                >
+                  {isLiveTranscribing
+                    ? <><span className="live-stop-square" /> Stop live</>
+                    : isLiveStarting
+                      ? <><LoaderCircle size={15} className="animate-spin" /> Starting…</>
+                      : <><AudioLines size={16} /> Start speaking</>}
+                </button>
+              </div>
+              {isLiveTranscribing && (
+                <div className="live-status mt-2">
+                  <span className="status-dot" />
+                  <span className="min-w-0 flex-1 truncate">{phase}</span>
+                  <span className="tabular-nums">{formatClock(liveElapsed)}</span>
+                </div>
+              )}
+
+              <div className="capture-divider"><span>OR IMPORT AN AUDIO FILE</span></div>
               <div
-                className={"drop-zone " + (dragging ? "drop-zone-active" : "")}
+                className={"drop-zone import-zone " + (dragging ? "drop-zone-active" : "")}
                 onDragOver={(event) => { event.preventDefault(); setDragging(true); }}
                 onDragLeave={() => setDragging(false)}
                 onDrop={(event) => { event.preventDefault(); setDragging(false); acceptFile(event.dataTransfer.files[0]); }}
@@ -1012,70 +1052,18 @@ export default function App() {
                   className="hidden"
                   onChange={(event) => { acceptFile(event.target.files?.[0]); event.currentTarget.value = ""; }}
                 />
-                <div className="upload-icon"><Upload size={22} /></div>
-                <div className="mt-4 text-[14px] font-semibold text-slate-100">Drop an audio file here</div>
-                <div className="mt-1.5 text-[12px] text-slate-500">or browse your device to choose a recording</div>
-                <button className="primary-outline mt-5" type="button" onClick={() => fileInputRef.current?.click()}>
-                  <Upload size={15} /> Choose audio
-                </button>
-                <div className="mt-4 text-[10px] font-medium tracking-wide text-slate-600">MP3 · WAV · M4A · AAC · OGG · FLAC · WEBM</div>
-              </div>
-
-              <div className="my-5 flex items-center gap-3">
-                <div className="h-px flex-1 bg-white/[0.07]" />
-                <span className="text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-600">OR RECORD</span>
-                <div className="h-px flex-1 bg-white/[0.07]" />
-              </div>
-
-              <div className="record-card">
-                <div className="flex min-w-0 items-center gap-3">
-                  <div className={"record-icon " + (isRecording ? "record-icon-active" : "")}>
-                    <Mic size={18} />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-[13px] font-semibold text-slate-200">Microphone recording</div>
-                    <div className="mt-1 text-[11px] text-slate-500">{isRecording ? "Recording locally · " + formatClock(recordSeconds) : "Up to 20 minutes · transcribe when ready"}</div>
-                  </div>
+                <div className="upload-icon"><Upload size={19} /></div>
+                <div className="import-copy">
+                  <strong>Drop an audio file here</strong>
+                  <span>MP3, WAV, M4A, AAC, OGG, FLAC or WEBM</span>
                 </div>
-                <button type="button" onClick={isRecording ? stopRecording : startRecording} disabled={isWorking || isLiveTranscribing} className={isRecording ? "record-stop" : "record-start"}>
-                  {isRecording ? <><span className="record-square" /> Stop</> : <><Mic size={14} /> Record</>}
+                <button className="primary-outline" type="button" onClick={() => fileInputRef.current?.click()}>
+                  <Upload size={14} /> Browse files
                 </button>
               </div>
-
-              <div className="live-card mt-3">
-                <div className="flex min-w-0 items-center gap-3">
-                  <div className={"live-icon " + (isLiveTranscribing ? "live-icon-active" : "")}>
-                    <AudioLines size={19} />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      <div className="text-[13px] font-semibold text-slate-100">Live transcription</div>
-                      {isLiveTranscribing && <span className="live-label"><span /> LIVE</span>}
-                    </div>
-                    <div className="mt-1 text-[11px] text-slate-500">
-                      {isLiveTranscribing ? "Speak now · " + formatClock(liveElapsed) : "Talk naturally · words appear as you speak"}
-                    </div>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={isLiveTranscribing ? stopLiveTranscription : startLiveTranscription}
-                  disabled={isWorking || isRecording || isLiveStarting || (!isLiveTranscribing && !engineReady)}
-                  className={isLiveTranscribing ? "live-stop-button" : "live-start-button"}
-                >
-                  {isLiveTranscribing ? <><span className="live-stop-square" /> Stop live</> : isLiveStarting ? <><LoaderCircle size={15} className="animate-spin" /> Starting…</> : <><AudioLines size={15} /> Live Transcribe</>}
-                </button>
-              </div>
-              {isLiveTranscribing && (
-                <div className="live-status mt-2">
-                  <span className="status-dot" />
-                  <span className="min-w-0 flex-1 truncate">{phase}</span>
-                  <span className="tabular-nums">{formatClock(liveElapsed)}</span>
-                </div>
-              )}
 
               {selectedFile && (
-                <div className="file-card mt-5">
+                <div className="file-card mt-3">
                   <div className="file-type-icon"><FileAudio size={17} /></div>
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-[12px] font-semibold text-slate-200">{selectedFile.name}</div>
@@ -1084,36 +1072,63 @@ export default function App() {
                   <button type="button" className="subtle-icon" onClick={() => setSelectedFile(null)} aria-label="Remove audio" disabled={isWorking}><X size={15} /></button>
                 </div>
               )}
+              {fileUrl && <audio ref={audioRef} className="mt-3 h-10 w-full" controls preload="metadata" src={fileUrl} />}
 
-              {fileUrl && <audio ref={audioRef} className="mt-4 h-10 w-full" controls preload="metadata" src={fileUrl} />}
-
-              <div className="mt-6">
-                <label htmlFor="language" className="mb-2 block text-[11px] font-semibold uppercase tracking-[0.13em] text-slate-500">Spoken language</label>
-                <div className="select-wrap">
-                  <select id="language" value={language} onChange={(event) => setLanguage(event.target.value)} disabled={isWorking || isLiveTranscribing}>
-                    {LANGUAGES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                  </select>
-                  <ChevronDown size={15} />
+              <div className="settings-grid mt-4">
+                <div>
+                  <label htmlFor="language" className="settings-label">Spoken language</label>
+                  <div className="select-wrap">
+                    <select id="language" value={language} onChange={(event) => setLanguage(event.target.value)} disabled={isWorking || isLiveTranscribing}>
+                      {LANGUAGES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                    </select>
+                    <ChevronDown size={15} />
+                  </div>
+                  <p className="settings-help">Choose the language you are speaking for better recognition. Use Auto only when unsure.</p>
                 </div>
-                <p className="mt-2 text-[10px] leading-5 text-slate-600">Auto-detect works across supported languages. Choosing a known language can improve recognition.</p>
+                <div>
+                  <label htmlFor="live-quality" className="settings-label">Live quality</label>
+                  <div className="select-wrap">
+                    <select id="live-quality" value={liveQuality} onChange={(event) => setLiveQuality(event.target.value as LiveQuality)} disabled={isLiveTranscribing}>
+                      <option value="accurate">Best accuracy</option>
+                      <option value="balanced">Faster response</option>
+                    </select>
+                    <ChevronDown size={15} />
+                  </div>
+                  <p className="settings-help">{liveQuality === "accurate" ? "More audio context and beam search. May take longer." : "Shorter chunks and greedy decoding for a quicker draft."}</p>
+                </div>
               </div>
 
-              <div className="processing-options mt-4">
-                <label className="option-row">
-                  <input type="checkbox" checked={normalizeAudio} onChange={(event) => setNormalizeAudio(event.target.checked)} disabled={isWorking || isLiveTranscribing} />
-                  <span><strong>Normalize audio</strong><small>Gently lifts quiet recordings before recognition</small></span>
-                </label>
-                <label className="option-row">
-                  <input type="checkbox" checked={wordTimestamps} onChange={(event) => setWordTimestamps(event.target.checked)} disabled={isWorking || isLiveTranscribing} />
-                  <span><strong>Word-level timestamps</strong><small>More precise cue timing · creates more editable rows</small></span>
-                </label>
-              </div>
+              <details className="advanced-options mt-3">
+                <summary>Advanced audio options</summary>
+                <div className="processing-options mt-2">
+                  <label className="option-row">
+                    <input type="checkbox" checked={normalizeAudio} onChange={(event) => setNormalizeAudio(event.target.checked)} disabled={isWorking || isLiveTranscribing} />
+                    <span><strong>Normalize audio</strong><small>Gently lifts quiet recordings before recognition</small></span>
+                  </label>
+                  <label className="option-row">
+                    <input type="checkbox" checked={wordTimestamps} onChange={(event) => setWordTimestamps(event.target.checked)} disabled={isWorking || isLiveTranscribing} />
+                    <span><strong>Word-level timestamps</strong><small>More precise cue timing for file transcription</small></span>
+                  </label>
+                  <div className="record-card compact-record-card">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <div className={"record-icon " + (isRecording ? "record-icon-active" : "")}><Mic size={17} /></div>
+                      <div className="min-w-0">
+                        <div className="text-[12px] font-semibold text-slate-200">Record, then transcribe</div>
+                        <div className="mt-1 text-[10px] text-slate-500">{isRecording ? "Recording · " + formatClock(recordSeconds) : "Optional saved microphone recording"}</div>
+                      </div>
+                    </div>
+                    <button type="button" onClick={isRecording ? stopRecording : startRecording} disabled={isWorking || isLiveTranscribing} className={isRecording ? "record-stop" : "record-start"}>
+                      {isRecording ? <><span className="record-square" /> Stop</> : <><Mic size={13} /> Record</>}
+                    </button>
+                  </div>
+                </div>
+              </details>
 
-              <button type="button" className="transcribe-button mt-6" onClick={transcribe} disabled={!selectedFile || isWorking || !engineReady}>
-                {isWorking ? <><LoaderCircle size={17} className="animate-spin" /> Transcribing on this device…</> : <><Activity size={17} /> Transcribe offline <span className="button-arrow">→</span></>}
+              <button type="button" className="transcribe-button mt-4" onClick={transcribe} disabled={!selectedFile || isWorking || !engineReady || isLiveTranscribing}>
+                {isWorking ? <><LoaderCircle size={17} className="animate-spin" /> Transcribing on this device…</> : <><Activity size={16} /> Transcribe file <span className="button-arrow">→</span></>}
               </button>
               {isWorking && (
-                <div className="mt-4 rounded-xl border border-cyan-300/10 bg-cyan-300/[0.04] p-3.5">
+                <div className="mt-3 rounded-xl border border-cyan-300/10 bg-cyan-300/[0.04] p-3">
                   <div className="flex items-center justify-between gap-3 text-[11px]">
                     <span className="truncate font-medium text-cyan-100">{phase}</span>
                     <span className="shrink-0 tabular-nums text-cyan-300">{Math.round(progress)}%</span>
@@ -1123,7 +1138,8 @@ export default function App() {
                 </div>
               )}
               {!engineReady && <p className="mt-3 text-[11px] leading-5 text-amber-300">Offline model files are missing. Rebuild Voca with the model setup step before using transcription.</p>}
-              {error && <div role="alert" className="error-box mt-4"><X size={15} /><span>{error}</span><button onClick={() => setError(null)} aria-label="Dismiss error"><X size={13} /></button></div>}
+              {error && <div role="alert" className="error-box mt-3"><X size={15} /><span>{error}</span><button onClick={() => setError(null)} aria-label="Dismiss error"><X size={13} /></button></div>}
+              <p className="accuracy-note"><ShieldCheck size={13} /> Speech recognition can still mishear names, numbers or unclear speech. Review the text before sharing.</p>
             </div>
             <div className="panel-footer"><CloudOff size={14} /> Audio is processed locally and is never uploaded.</div>
           </section>
