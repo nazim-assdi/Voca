@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  Activity, AudioLines, Check, CheckCircle2, ChevronDown, CloudOff, Copy,
-  Download, FileAudio, FileJson, FileText, FolderClock,
-  History, LoaderCircle, Mic, Moon, Search, ShieldCheck, Sparkles,
-  Sun, Trash2, Upload, X
+  ArrowLeft, AudioLines, Check, CheckCircle2, Copy, Download,
+  FileAudio, FileJson, FileText, History, Languages, LoaderCircle,
+  Mic, Moon, PhoneCall, PhoneOff, Search, ShieldCheck, Sun, Trash2, Upload, X
 } from "lucide-react";
 import type { SavedSession, TranscriptSegment, WorkerReply } from "./types";
 import { formatClock, resampleTo16k, resampleTo16kAsync } from "./utils/audio";
@@ -995,374 +994,337 @@ export default function App() {
   }
 
   const baseName = safeFileName(sessionTitle || selectedFile?.name || "voca-transcript");
+  const canExport = segments.length > 0 && !isWorking && !isLiveTranscribing && !isLiveStarting;
 
   return (
-    <div data-theme={theme} className="app-shell min-h-screen selection:bg-cyan-300/25 selection:text-cyan-100">
-      <div className="ambient ambient-one" />
-      <div className="ambient ambient-two" />
-      <header className="site-header relative z-10 border-b border-white/[0.07] bg-[#080d16]/80 backdrop-blur-xl">
-        <div className="mx-auto flex h-[76px] max-w-[1440px] items-center justify-between px-5 sm:px-8">
-          <div className="flex items-center gap-3.5">
-            <div className="brand-mark"><AudioLines size={21} strokeWidth={2.2} /></div>
-            <div>
-              <div className="text-[19px] font-semibold tracking-[-0.04em] text-white">voca<span className="text-cyan-300">.</span></div>
-              <div className="hidden text-[10px] font-medium uppercase tracking-[0.22em] text-slate-500 sm:block">Private voice workspace</div>
-            </div>
-          </div>
-          <div className="flex items-center gap-2 sm:gap-3">
-            <div className="offline-pill"><span className="status-dot" /> 100% OFFLINE</div>
-            <button
-              type="button"
-              onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-              className="icon-button"
-              aria-label="Toggle theme"
-              title="Toggle theme"
-            >
-              {theme === "dark" ? <Sun size={17} /> : <Moon size={17} />}
+    <div data-theme={theme} className="app-shell voca-simple min-h-screen selection:bg-cyan-300/25 selection:text-cyan-100">
+      <header className="simple-header">
+        <div className="simple-brand">
+          <div className="brand-mark"><AudioLines size={20} strokeWidth={2.2} /></div>
+          <span>voca<span className="brand-dot">.</span></span>
+        </div>
+        <div className="simple-header-actions">
+          {screen !== "home" && (
+            <button type="button" className="simple-icon-button" onClick={() => setScreen("home")} title="Home" aria-label="Home">
+              <ArrowLeft size={17} />
             </button>
-          </div>
+          )}
+          <button type="button" className="simple-icon-button" onClick={() => setScreen("history")} title="History" aria-label="History">
+            <History size={17} />
+          </button>
+          <button
+            type="button"
+            className="simple-icon-button"
+            onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+            title="Toggle theme"
+            aria-label="Toggle theme"
+          >
+            {theme === "dark" ? <Sun size={17} /> : <Moon size={17} />}
+          </button>
         </div>
       </header>
 
-      <main className="relative z-10 mx-auto max-w-[1320px] px-4 pb-8 pt-6 sm:px-7 sm:pt-8">
-        <section className="workspace-intro mb-6">
-          <div>
-            <div className="eyebrow"><Sparkles size={12} /> PRIVATE OFFLINE TRANSCRIPTION</div>
-            <h1 className="mt-2 text-[30px] font-semibold leading-tight tracking-[-0.045em] text-white sm:text-[38px]">
-              Speak naturally. <span className="heading-gradient">See it written.</span>
-            </h1>
-            <p className="mt-2 text-[13px] text-slate-400">
-              Live speech, editable text and private local history.
-            </p>
-          </div>
-          <div className="workspace-proof"><ShieldCheck size={14} /> Your audio stays on this device</div>
-        </section>
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.oga,.flac,.webm,.opus"
+        className="hidden"
+        onChange={(event) => {
+          acceptFile(event.target.files?.[0]);
+          event.currentTarget.value = "";
+        }}
+      />
 
-        <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(320px,0.78fr)_minmax(0,1.22fr)]">
-          <section className="panel overflow-hidden">
-            <div className="panel-heading">
-              <div>
-                <div className="section-kicker">01 · CAPTURE</div>
-                <h2 className="mt-1 text-[17px] font-semibold tracking-tight text-white">Live or import</h2>
-              </div>
-              <div className="panel-icon"><FileAudio size={18} /></div>
+      <main className="simple-main">
+        {screen === "home" && (
+          <section className="home-screen">
+            <div className="home-brand-block">
+              <div className="home-orbit"><AudioLines size={35} /></div>
+              <div className="home-wordmark">Voca</div>
+              <div className="home-subtitle">Offline voice to text</div>
             </div>
-            <div className="capture-body p-5 sm:p-6">
-              <div className="live-card live-card-primary">
-                <div className="live-card-copy">
-                  <div className={"live-icon " + (isLiveTranscribing ? "live-icon-active" : "")}>
-                    <AudioLines size={20} />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="live-title-line">
-                      <span className="live-title">Live transcription</span>
-                      {isLiveTranscribing && <span className="live-label"><span /> LIVE</span>}
-                      {!isLiveTranscribing && <span className="accuracy-tag">ON DEVICE</span>}
-                    </div>
-                    <p className="live-description">
-                      {isLiveTranscribing
-                        ? "Speak naturally. Your words appear here as they are processed."
-                        : "Start speaking. No recording file is created."}
-                    </p>
+
+            <div className="home-actions">
+              <button
+                type="button"
+                className="home-action home-action-live"
+                onClick={() => void startLiveTranscription()}
+                disabled={!engineReady || isLiveStarting || isWorking}
+              >
+                <span className="home-action-orb"><AudioLines size={28} /></span>
+                <span className="home-action-label">Live</span>
+              </button>
+              <button
+                type="button"
+                className="home-action home-action-file"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={isWorking || isLiveTranscribing}
+              >
+                <span className="home-action-orb"><FileAudio size={27} /></span>
+                <span className="home-action-label">File</span>
+              </button>
+              <button
+                type="button"
+                className="home-action home-action-record"
+                onClick={() => void startRecording()}
+                disabled={isWorking || isLiveTranscribing || isRecording}
+              >
+                <span className="home-action-orb"><Mic size={27} /></span>
+                <span className="home-action-label">Record</span>
+              </button>
+            </div>
+
+            {!engineReady && <div className="home-error">Offline speech engine is unavailable.</div>}
+            {error && <div role="alert" className="simple-error">{error}</div>}
+            <div className="home-privacy"><ShieldCheck size={13} /> Private · Processed on this device</div>
+          </section>
+        )}
+
+        {screen === "live" && (
+          <section className="session-screen">
+            <div className="session-topline">
+              <div className="session-heading">
+                <span className={"session-state-dot " + (isLiveTranscribing ? "is-active" : "")} />
+                <div>
+                  <h1>Transcribe Live</h1>
+                  <div className="session-subline">
+                    {isLiveStarting ? "Connecting microphone…" :
+                      isLiveTranscribing ? "Listening · " + formatClock(liveElapsed) :
+                      liveStopRequestedRef.current ? "Finishing speech…" :
+                      segments.length ? "Live transcription ended" : "Ready to start"}
                   </div>
                 </div>
+              </div>
+              <div className="session-clock">{formatClock(liveElapsed)}</div>
+            </div>
+
+            <div className="transcript-stage">
+              {segments.length ? (
+                <div className="simple-transcript-list" ref={transcriptScrollRef}>
+                  {segments.map((segment, index) => (
+                    <div className="simple-transcript-row" key={segment.id}>
+                      <span className="simple-timestamp">{formatClock(segment.startSec)}</span>
+                      <textarea
+                        aria-label={"Edit transcript segment " + (index + 1)}
+                        rows={Math.max(1, Math.min(5, Math.ceil(segment.text.length / 70)))}
+                        value={segment.text}
+                        onChange={(event) => updateSegment(index, event.target.value)}
+                        lang={getLanguageTag(language)}
+                        dir="auto"
+                        spellCheck
+                        className="simple-transcript-edit"
+                      />
+                    </div>
+                  ))}
+                  {isLiveTranscribing && <div className="live-tail"><span /> Listening for more speech</div>}
+                </div>
+              ) : (
+                <div className="session-empty">
+                  <div className={"session-wave " + (isLiveTranscribing || isLiveStarting ? "session-wave-active" : "")}>
+                    <i /><i /><i /><i /><i /><i /><i /><i /><i />
+                  </div>
+                  <h2>{isLiveStarting ? "Connecting…" : isLiveTranscribing ? "Transcribe Live" : "No speech yet"}</h2>
+                  <p>{isLiveTranscribing ? "Speak clearly. Your words will appear here." : "Start a live session to begin."}</p>
+                </div>
+              )}
+            </div>
+
+            {isLiveTranscribing || isLiveStarting ? (
+              <div className="call-controls">
+                <div className="call-control-caption">{isLiveStarting ? "CONNECTING" : "LIVE SESSION"}</div>
                 <button
                   type="button"
-                  onClick={isLiveTranscribing ? stopLiveTranscription : startLiveTranscription}
-                  disabled={isWorking || isRecording || isLiveStarting || (!isLiveTranscribing && !engineReady)}
-                  className={isLiveTranscribing ? "live-stop-button live-main-action" : "live-start-button live-main-action"}
+                  className="call-end-button"
+                  onClick={stopLiveTranscription}
+                  disabled={!isLiveTranscribing}
+                  aria-label="End live transcription"
+                  title="End live transcription"
                 >
-                  {isLiveTranscribing
-                    ? <><span className="live-stop-square" /> Stop live</>
-                    : isLiveStarting
-                      ? <><LoaderCircle size={15} className="animate-spin" /> Starting…</>
-                      : <><AudioLines size={16} /> Start speaking</>}
+                  <PhoneOff size={25} />
                 </button>
+                <span className="call-end-label">End</span>
               </div>
-              {isLiveTranscribing && (
-                <div className="live-status mt-2">
-                  <span className="status-dot" />
-                  <span className="min-w-0 flex-1 truncate">{phase}</span>
-                  <span className="tabular-nums">{formatClock(liveElapsed)}</span>
+            ) : (
+              <div className="session-bottom">
+                {error && <div role="alert" className="simple-error">{error}</div>}
+                <div className="session-bottom-actions">
+                  <button type="button" className="secondary-pill" onClick={() => void startLiveTranscription()} disabled={!engineReady || isLiveStarting}>
+                    <AudioLines size={16} /> New live
+                  </button>
+                  <button type="button" className="secondary-pill" onClick={clearSession}>
+                    <X size={15} /> Close
+                  </button>
                 </div>
-              )}
+                {canExport && <ExportActions
+                  copied={copied}
+                  onCopy={() => void copyTranscript()}
+                  onTxt={() => saveFile(baseName + ".txt", formatTxt(segments), "text/plain;charset=utf-8")}
+                  onSrt={() => saveFile(baseName + ".srt", formatSrt(segments), "application/x-subrip;charset=utf-8")}
+                  onVtt={() => saveFile(baseName + ".vtt", formatVtt(segments), "text/vtt;charset=utf-8")}
+                  onJson={() => saveFile(baseName + ".json", formatJson(segments, { title: sessionTitle, language, sourceFile: sourceFileName }), "application/json;charset=utf-8")}
+                  onTranslate={() => setShowTranslationInfo((value) => !value)}
+                />}
+                {showTranslationInfo && <div className="translation-note"><Languages size={15} /> Offline translation is not installed yet. Your transcript stays on this device.</div>}
+              </div>
+            )}
+          </section>
+        )}
 
-              <div className="capture-divider"><span>OR IMPORT AN AUDIO FILE</span></div>
-              <div
-                className={"drop-zone import-zone " + (dragging ? "drop-zone-active" : "")}
-                onDragOver={(event) => { event.preventDefault(); setDragging(true); }}
-                onDragLeave={() => setDragging(false)}
-                onDrop={(event) => { event.preventDefault(); setDragging(false); acceptFile(event.dataTransfer.files[0]); }}
-              >
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.oga,.flac,.webm,.opus"
-                  className="hidden"
-                  onChange={(event) => { acceptFile(event.target.files?.[0]); event.currentTarget.value = ""; }}
-                />
-                <div className="upload-icon"><Upload size={19} /></div>
-                <div className="import-copy">
-                  <strong>Drop an audio file here</strong>
-                  <span>MP3, WAV, M4A, AAC, OGG, FLAC or WEBM</span>
+        {screen === "file" && (
+          <section className="session-screen file-session-screen">
+            <div className="session-topline">
+              <div className="session-heading">
+                <span className="file-session-icon"><FileAudio size={19} /></span>
+                <div className="min-w-0">
+                  <h1>{segments.length ? "Transcript" : "Audio file"}</h1>
+                  <div className="session-subline truncate">{selectedFile?.name || sessionTitle}</div>
                 </div>
-                <button className="primary-outline" type="button" onClick={() => fileInputRef.current?.click()}>
-                  <Upload size={14} /> Browse files
+              </div>
+              <div className="session-clock">{segments.length ? wordCount + " words" : selectedFile ? formatBytes(selectedFile.size) : ""}</div>
+            </div>
+
+            {fileUrl && <audio ref={audioRef} className="simple-audio-player" controls preload="metadata" src={fileUrl} />}
+
+            {!segments.length && selectedFile && (
+              <div className="file-controls">
+                <label htmlFor="file-language">Language</label>
+                <select id="file-language" value={language} onChange={(event) => setLanguage(event.target.value)} disabled={isWorking}>
+                  {LANGUAGES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                </select>
+                <button type="button" className="file-transcribe-button" onClick={() => void transcribe()} disabled={isWorking || !engineReady}>
+                  {isWorking ? <><LoaderCircle size={17} className="animate-spin" /> Transcribing…</> : <><AudioLines size={17} /> Transcribe file</>}
                 </button>
+                {isWorking && (
+                  <div className="file-progress">
+                    <div className="file-progress-meta"><span>{phase}</span><span>{Math.round(progress)}%</span></div>
+                    <div className="progress-track"><div className="progress-fill" style={{ width: Math.max(3, progress) + "%" }} /></div>
+                    <button type="button" onClick={cancelJob}>Cancel</button>
+                  </div>
+                )}
               </div>
+            )}
 
-              {selectedFile && (
-                <div className="file-card mt-3">
-                  <div className="file-type-icon"><FileAudio size={17} /></div>
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-[12px] font-semibold text-slate-200">{selectedFile.name}</div>
-                    <div className="mt-1 text-[10px] text-slate-500">{formatBytes(selectedFile.size)} · Ready on this device</div>
+            {segments.length > 0 && (
+              <>
+                <div className="file-transcript-tools">
+                  <div className="file-transcript-stats">{segments.length} segments · {wordCount} words</div>
+                  <div className="search-field simple-search-field">
+                    <Search size={14} />
+                    <input
+                      ref={searchInputRef}
+                      type="search"
+                      value={searchQuery}
+                      onChange={(event) => setSearchQuery(event.target.value)}
+                      placeholder="Find"
+                      aria-label="Search transcript"
+                    />
+                    {searchQuery && <button type="button" onClick={() => setSearchQuery("")} aria-label="Clear search"><X size={13} /></button>}
                   </div>
-                  <button type="button" className="subtle-icon" onClick={() => setSelectedFile(null)} aria-label="Remove audio" disabled={isWorking}><X size={15} /></button>
                 </div>
-              )}
-              {fileUrl && <audio ref={audioRef} className="mt-3 h-10 w-full" controls preload="metadata" src={fileUrl} />}
-
-              <div className="settings-grid mt-4">
-                <div>
-                  <label htmlFor="language" className="settings-label">Spoken language</label>
-                  <div className="select-wrap">
-                    <select id="language" value={language} onChange={(event) => setLanguage(event.target.value)} disabled={isWorking || isLiveTranscribing}>
-                      {LANGUAGES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                    </select>
-                    <ChevronDown size={15} />
-                  </div>
-                  <p className="settings-help">Choose the language you are speaking for better recognition. Use Auto only when unsure.</p>
-                </div>
-                <div>
-                  <label htmlFor="live-quality" className="settings-label">Live quality</label>
-                  <div className="select-wrap">
-                    <select id="live-quality" value={liveQuality} onChange={(event) => setLiveQuality(event.target.value as LiveQuality)} disabled={isLiveTranscribing}>
-                      <option value="accurate">Best accuracy</option>
-                      <option value="balanced">Faster response</option>
-                    </select>
-                    <ChevronDown size={15} />
-                  </div>
-                  <p className="settings-help">{liveQuality === "accurate" ? "More audio context and beam search. May take longer." : "Shorter chunks and greedy decoding for a quicker draft."}</p>
-                </div>
-              </div>
-
-              <details className="advanced-options mt-3">
-                <summary>Advanced audio options</summary>
-                <div className="processing-options mt-2">
-                  <label className="option-row">
-                    <input type="checkbox" checked={normalizeAudio} onChange={(event) => setNormalizeAudio(event.target.checked)} disabled={isWorking || isLiveTranscribing} />
-                    <span><strong>Normalize audio</strong><small>Gently lifts quiet recordings before recognition</small></span>
-                  </label>
-                  <label className="option-row">
-                    <input type="checkbox" checked={wordTimestamps} onChange={(event) => setWordTimestamps(event.target.checked)} disabled={isWorking || isLiveTranscribing} />
-                    <span><strong>Word-level timestamps</strong><small>More precise cue timing for file transcription</small></span>
-                  </label>
-                  <div className="record-card compact-record-card">
-                    <div className="flex min-w-0 items-center gap-3">
-                      <div className={"record-icon " + (isRecording ? "record-icon-active" : "")}><Mic size={17} /></div>
-                      <div className="min-w-0">
-                        <div className="text-[12px] font-semibold text-slate-200">Record, then transcribe</div>
-                        <div className="mt-1 text-[10px] text-slate-500">{isRecording ? "Recording · " + formatClock(recordSeconds) : "Optional saved microphone recording"}</div>
-                      </div>
+                <div className="simple-transcript-list file-transcript-list" ref={transcriptScrollRef}>
+                  {visibleSegments.map(({ segment, index }) => (
+                    <div className="simple-transcript-row" key={segment.id}>
+                      <button type="button" className="simple-timestamp" onClick={() => seekToTime(segment.startSec)} disabled={!fileUrl} title="Play from timestamp">
+                        {formatClock(segment.startSec)}
+                      </button>
+                      <textarea
+                        aria-label={"Edit transcript segment " + (index + 1)}
+                        rows={Math.max(1, Math.min(5, Math.ceil(segment.text.length / 70)))}
+                        value={segment.text}
+                        onChange={(event) => updateSegment(index, event.target.value)}
+                        lang={getLanguageTag(language)}
+                        dir="auto"
+                        spellCheck
+                        className="simple-transcript-edit"
+                      />
                     </div>
-                    <button type="button" onClick={isRecording ? stopRecording : startRecording} disabled={isWorking || isLiveTranscribing} className={isRecording ? "record-stop" : "record-start"}>
-                      {isRecording ? <><span className="record-square" /> Stop</> : <><Mic size={13} /> Record</>}
+                  ))}
+                  {!visibleSegments.length && <div className="session-empty"><p>No matching text</p></div>}
+                </div>
+                {canExport && <ExportActions
+                  copied={copied}
+                  onCopy={() => void copyTranscript()}
+                  onTxt={() => saveFile(baseName + ".txt", formatTxt(segments), "text/plain;charset=utf-8")}
+                  onSrt={() => saveFile(baseName + ".srt", formatSrt(segments), "application/x-subrip;charset=utf-8")}
+                  onVtt={() => saveFile(baseName + ".vtt", formatVtt(segments), "text/vtt;charset=utf-8")}
+                  onJson={() => saveFile(baseName + ".json", formatJson(segments, { title: sessionTitle, language, sourceFile: sourceFileName }), "application/json;charset=utf-8")}
+                  onTranslate={() => setShowTranslationInfo((value) => !value)}
+                />}
+                {showTranslationInfo && <div className="translation-note"><Languages size={15} /> Offline translation is not installed yet. Your transcript stays on this device.</div>}
+              </>
+            )}
+            {error && <div role="alert" className="simple-error">{error}</div>}
+          </section>
+        )}
+
+        {screen === "record" && (
+          <section className="record-session-screen">
+            <div className="record-session-orb"><Mic size={31} /></div>
+            <h1>{isRecording ? "Recording" : "Microphone"}</h1>
+            <div className="record-clock">{formatClock(recordSeconds)}</div>
+            <p>{isRecording ? "Speak now. Stop when you are done." : "Start a microphone recording."}</p>
+            <button
+              type="button"
+              className={isRecording ? "call-end-button" : "record-start-button"}
+              onClick={isRecording ? stopRecording : () => void startRecording()}
+              aria-label={isRecording ? "Stop recording" : "Start recording"}
+            >
+              {isRecording ? <PhoneOff size={25} /> : <Mic size={25} />}
+            </button>
+            <span className="call-end-label">{isRecording ? "Stop" : "Record"}</span>
+            {error && <div role="alert" className="simple-error">{error}</div>}
+          </section>
+        )}
+
+        {screen === "history" && (
+          <section className="history-screen">
+            <div className="history-screen-heading">
+              <h1>History</h1>
+              <span>{savedSessions.length}</span>
+            </div>
+            {savedSessions.length ? (
+              <div className="history-screen-list">
+                {savedSessions.map((session) => (
+                  <div className="history-screen-item" key={session.id}>
+                    <button type="button" className="history-screen-open" onClick={() => loadSavedSession(session)}>
+                      <FileText size={18} />
+                      <span><strong>{session.title}</strong><small>{session.segments.length} segments · {new Date(session.updatedAt).toLocaleString()}</small></span>
+                    </button>
+                    <button type="button" className="simple-icon-button" onClick={() => void removeSavedSession(session)} disabled={session.id === sessionId} title="Delete">
+                      <Trash2 size={15} />
                     </button>
                   </div>
-                </div>
-              </details>
-
-              <button type="button" className="transcribe-button mt-4" onClick={transcribe} disabled={!selectedFile || isWorking || !engineReady || isLiveTranscribing}>
-                {isWorking ? <><LoaderCircle size={17} className="animate-spin" /> Transcribing on this device…</> : <><Activity size={16} /> Transcribe file <span className="button-arrow">→</span></>}
-              </button>
-              {isWorking && (
-                <div className="mt-3 rounded-xl border border-cyan-300/10 bg-cyan-300/[0.04] p-3">
-                  <div className="flex items-center justify-between gap-3 text-[11px]">
-                    <span className="truncate font-medium text-cyan-100">{phase}</span>
-                    <span className="shrink-0 tabular-nums text-cyan-300">{Math.round(progress)}%</span>
-                  </div>
-                  <div className="progress-track mt-3"><div className={"progress-fill " + (phase.toLowerCase().includes("transcribing") ? "progress-indeterminate" : "")} style={{ width: Math.max(progress, 3) + "%" }} /></div>
-                  <button type="button" className="mt-3 text-[11px] font-medium text-slate-500 hover:text-white" onClick={cancelJob}>Cancel transcription</button>
-                </div>
-              )}
-              {!engineReady && <p className="mt-3 text-[11px] leading-5 text-amber-300">Offline model files are missing. Rebuild Voca with the model setup step before using transcription.</p>}
-              {error && <div role="alert" className="error-box mt-3"><X size={15} /><span>{error}</span><button onClick={() => setError(null)} aria-label="Dismiss error"><X size={13} /></button></div>}
-              <p className="accuracy-note"><ShieldCheck size={13} /> Speech recognition can still mishear names, numbers or unclear speech. Review the text before sharing.</p>
-            </div>
-            <div className="panel-footer"><CloudOff size={14} /> Audio is processed locally and is never uploaded.</div>
+                ))}
+              </div>
+            ) : <div className="history-screen-empty"><History size={25} /><span>No saved transcripts</span></div>}
           </section>
+        )}
 
-          <section className="panel transcript-panel">
-            <div className="panel-heading">
-              <div className="min-w-0 flex-1">
-                <div className="section-kicker">02 · TRANSCRIPT</div>
-                <input
-                  aria-label="Transcript title"
-                  className="session-title-input mt-1"
-                  value={sessionTitle}
-                  onChange={(event) => setSessionTitle(event.target.value)}
-                  maxLength={100}
-                  placeholder="Untitled transcript"
-                />
-              </div>
-              <div className="flex items-center gap-2">
-                <div className="live-tag"><span className="status-dot" /> {isLiveTranscribing ? "LIVE" : "LOCAL"}</div>
-                <button type="button" className="subtle-icon" onClick={clearSession} title="Clear session" aria-label="Clear session"><X size={16} /></button>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.06] px-5 py-3.5 sm:px-6">
-              <div className="flex items-center gap-4 text-[11px] text-slate-500">
-                <span className="inline-flex items-center gap-1.5"><FileText size={13} /> {segments.length} segments</span>
-                <span>{wordCount} words</span>
-                <span>{formatClock(totalDuration)}</span>
-              </div>
-              <div className="flex flex-wrap items-center gap-1.5">
-                <button type="button" className="toolbar-button" disabled={!segments.length} onClick={copyTranscript}>{copied ? <Check size={14} /> : <Copy size={14} />}<span>{copied ? "Copied" : "Copy"}</span></button>
-                <button type="button" className="toolbar-button" disabled={!segments.length} onClick={() => saveFile(baseName + ".txt", formatTxt(segments), "text/plain;charset=utf-8")}><Download size={14} /><span>TXT</span></button>
-                <button type="button" className="toolbar-button" disabled={!segments.length} onClick={() => saveFile(baseName + ".srt", formatSrt(segments), "application/x-subrip;charset=utf-8")}><Download size={14} /><span>SRT</span></button>
-                <button type="button" className="toolbar-button" disabled={!segments.length} onClick={() => saveFile(baseName + ".vtt", formatVtt(segments), "text/vtt;charset=utf-8")}><Download size={14} /><span>VTT</span></button>
-                <button type="button" className="toolbar-button toolbar-primary" disabled={!segments.length} onClick={() => saveFile(baseName + ".json", formatJson(segments, { title: sessionTitle, language: language, sourceFile: sourceFileName }), "application/json;charset=utf-8")}><FileJson size={14} /><span>JSON</span></button>
-              </div>
-            </div>
-
-            <div className="transcript-searchbar">
-              <div className="search-field">
-                <Search size={15} />
-                <input
-                  ref={searchInputRef}
-                  type="search"
-                  value={searchQuery}
-                  onChange={(event) => setSearchQuery(event.target.value)}
-                  placeholder="Find words in this transcript…"
-                  aria-label="Search transcript"
-                />
-                {searchQuery && <button type="button" onClick={() => setSearchQuery("")} aria-label="Clear search"><X size={14} /></button>}
-              </div>
-              <span className="search-count">{searchQuery ? visibleSegments.length + " matches" : "Find · Ctrl+F"}</span>
-            </div>
-
-            <div
-              ref={transcriptScrollRef}
-              className="transcript-scroll"
-              role="log"
-              aria-live="polite"
-              aria-relevant="additions text"
-              onScroll={(event) => {
-                const element = event.currentTarget;
-                const distanceFromBottom = element.scrollHeight - element.scrollTop - element.clientHeight;
-                shouldAutoScrollLiveRef.current = distanceFromBottom < 120;
-              }}
-            >
-              {segments.length ? (
-                visibleSegments.length ? (
-                  <div className="space-y-1.5">
-                    {visibleSegments.map(({ segment, index }) => (
-                      <div className="transcript-row" key={segment.id}>
-                        <div className="timestamp-column">
-                          <button
-                            type="button"
-                            className="timestamp timestamp-button"
-                            title={fileUrl ? "Play from " + formatClock(segment.startSec) : "Attach the source audio to enable playback"}
-                            aria-label={"Play from " + formatClock(segment.startSec)}
-                            disabled={!fileUrl}
-                            onClick={() => seekToTime(segment.startSec)}
-                          >
-                            <span>{formatClock(segment.startSec)}</span>
-                            <small>{formatClock(segment.endSec)}</small>
-                          </button>
-                          {segment.estimated && <span className="estimated-tag">EST.</span>}
-                        </div>
-                        <textarea
-                          aria-label={"Edit transcript segment " + (index + 1)}
-                          rows={Math.max(1, Math.min(4, Math.ceil(segment.text.length / 78)))}
-                          value={segment.text}
-                          onChange={(event) => updateSegment(index, event.target.value)}
-                          lang={getLanguageTag(language)}
-                          dir="auto"
-                          spellCheck
-                          className="transcript-edit"
-                        />
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="empty-search">
-                    <Search size={20} />
-                    <strong>No matching text</strong>
-                    <span>Try another word or clear the search.</span>
-                  </div>
-                )
-              ) : (
-                <div className="empty-state">
-                  <div className="empty-orbit"><div><AudioLines size={26} /></div></div>
-                  <h3>{isWorking ? "Listening to every detail" : "Your transcript starts here"}</h3>
-                  <p>{isWorking ? phase : "Choose a recording or capture your voice. Your transcription will appear here, with editable text and export options."}</p>
-                  <div className="empty-note"><ShieldCheck size={14} /> Private by design · No cloud processing</div>
-                </div>
-              )}
-            </div>
-
-            <div className="panel-footer justify-between">
-              <span className="inline-flex items-center gap-2"><span className="tiny-wave"><i /><i /><i /><i /><i /></span> {phase}</span>
-              <span className="inline-flex items-center gap-1.5" title="Transcript text is stored only in local browser/app storage">
-                <CheckCircle2 size={13} /> {savedStatus}
-              </span>
-            </div>
-          </section>
-        </div>
-
-        <section className="panel history-panel mt-5 overflow-hidden">
-          <div className="panel-heading">
-            <div>
-              <div className="section-kicker">03 / PRIVATE LIBRARY</div>
-              <h2 className="mt-1 text-[17px] font-semibold tracking-tight text-white">Recent sessions</h2>
-            </div>
-            <div className="history-count"><History size={14} /> {savedSessions.length} saved locally</div>
-          </div>
-          {savedSessions.length ? (
-            <div className="history-list">
-              {savedSessions.slice(0, 8).map((session) => (
-                <div className="history-item" key={session.id}>
-                  <button type="button" className="history-open" onClick={() => loadSavedSession(session)}>
-                    <div className="history-file-icon"><FileText size={16} /></div>
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate text-[12px] font-semibold text-slate-200">{session.title}</div>
-                      <div className="mt-1 text-[10px] text-slate-500">
-                        {session.segments.length} segments · {session.segments.reduce((sum, item) => sum + (item.text.trim().match(/\S+/g) ?? []).length, 0)} words · {new Date(session.updatedAt).toLocaleString()}
-                      </div>
-                    </div>
-                    {session.id === sessionId && <span className="current-session-tag">OPEN</span>}
-                  </button>
-                  <button
-                    type="button"
-                    className="history-delete"
-                    disabled={session.id === sessionId}
-                    onClick={() => removeSavedSession(session)}
-                    aria-label={"Delete " + session.title}
-                    title={session.id === sessionId ? "Clear the open session before deleting it" : "Delete saved session"}
-                  >
-                    <Trash2 size={14} />
-                  </button>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="history-empty">
-              <FolderClock size={19} />
-              <span>Your completed transcripts will be saved here automatically on this device.</span>
-            </div>
-          )}
-          <div className="panel-footer"><ShieldCheck size={14} /> Session history contains transcript text only. Original audio files are never stored in the library.</div>
-        </section>
-
-        <footer className="mt-6 flex flex-col items-center justify-between gap-2 border-t border-white/[0.06] pt-4 text-[10px] text-slate-600 sm:flex-row">
-          <span>VOCA · PRIVATE SPEECH WORKSPACE</span>
-          <span>Local AI · No cloud uploads</span>
-        </footer>
-
+        <div className="simple-bottom-note"><ShieldCheck size={12} /> Offline · Private</div>
       </main>
+
+      {error && screen === "home" && <div role="alert" className="home-toast">{error}<button type="button" onClick={() => setError(null)}><X size={13} /></button></div>}
+    </div>
+  );
+}
+
+function ExportActions(props: {
+  copied: boolean;
+  onCopy: () => void;
+  onTxt: () => void;
+  onSrt: () => void;
+  onVtt: () => void;
+  onJson: () => void;
+  onTranslate: () => void;
+}) {
+  return (
+    <div className="export-dock">
+      <button type="button" onClick={props.onCopy}><Copy size={15} /><span>{props.copied ? "Copied" : "Copy"}</span></button>
+      <button type="button" onClick={props.onTxt}><FileText size={15} /><span>TXT</span></button>
+      <button type="button" onClick={props.onSrt}><Download size={15} /><span>SRT</span></button>
+      <button type="button" onClick={props.onVtt}><Download size={15} /><span>VTT</span></button>
+      <button type="button" onClick={props.onJson}><FileJson size={15} /><span>JSON</span></button>
+      <button type="button" className="translate-action" onClick={props.onTranslate}><Languages size={15} /><span>Translate</span></button>
     </div>
   );
 }
