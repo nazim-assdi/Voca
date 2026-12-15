@@ -7,6 +7,7 @@ import {
 import type { SavedSession, TranscriptSegment, WorkerReply } from "./types";
 import { formatClock, resampleTo16k, resampleTo16kAsync } from "./utils/audio";
 import { formatJson, formatSrt, formatTxt, formatVtt } from "./utils/exports";
+import { mapLiveWindowSegments, takeLiveWindow } from "./utils/live";
 import { deleteSavedSession, listSavedSessions, saveSession } from "./utils/storage";
 
 type Theme = "dark" | "light";
@@ -147,6 +148,7 @@ export default function App() {
     catch { return "dark"; }
   });
   const [engineReady, setEngineReady] = useState(false);
+  const [engineChecking, setEngineChecking] = useState(true);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [fileUrl, setFileUrl] = useState<string | null>(null);
   const [language, setLanguage] = useState<string>("auto");
@@ -154,6 +156,7 @@ export default function App() {
   const [wordTimestamps, setWordTimestamps] = useState(false);
   const [segments, setSegments] = useState<TranscriptSegment[]>([]);
   const [isRecording, setIsRecording] = useState(false);
+  const [isRecordStarting, setIsRecordStarting] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
   const [isLiveTranscribing, setIsLiveTranscribing] = useState(false);
   const [isLiveStarting, setIsLiveStarting] = useState(false);
@@ -216,7 +219,11 @@ export default function App() {
       fetch("/models/whisper-tiny/onnx/decoder_model_merged_quantized.onnx", { method: "HEAD", cache: "no-store" })
     ]).then((responses) => {
       if (active) setEngineReady(responses.every((response) => response.ok));
-    }).catch(() => { if (active) setEngineReady(false); });
+    }).catch(() => {
+      if (active) setEngineReady(false);
+    }).finally(() => {
+      if (active) setEngineChecking(false);
+    });
 
     if (import.meta.env.PROD && "serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js").catch(() => undefined);
@@ -363,6 +370,7 @@ export default function App() {
     }
     if (micStartingRef.current || isRecording || isWorking || isLiveTranscribing) return;
     micStartingRef.current = true;
+    setIsRecordStarting(true);
     const requestId = ++micRequestRef.current;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -414,23 +422,36 @@ export default function App() {
         }
       }, 250);
     } catch (reason) {
-      streamRef.current?.getTracks().forEach((track) => track.stop());
-      streamRef.current = null;
-      if (recorderRef.current && recorderRef.current.state !== "inactive") {
-        recorderRef.current.onstop = null;
-        recorderRef.current.stop();
-      }
-      recorderRef.current = null;
-      setIsRecording(false);
-      if (recordTimerRef.current !== null) window.clearInterval(recordTimerRef.current);
-      recordTimerRef.current = null;
       if (requestId === micRequestRef.current) {
+        streamRef.current?.getTracks().forEach((track) => track.stop());
+        streamRef.current = null;
+        if (recorderRef.current && recorderRef.current.state !== "inactive") {
+          recorderRef.current.onstop = null;
+          recorderRef.current.stop();
+        }
+        recorderRef.current = null;
+        setIsRecording(false);
+        if (recordTimerRef.current !== null) window.clearInterval(recordTimerRef.current);
+        recordTimerRef.current = null;
         const message = reason instanceof Error ? reason.message : "Microphone access failed.";
         setError("Could not start recording: " + message);
       }
     } finally {
-      if (requestId === micRequestRef.current) micStartingRef.current = false;
+      if (requestId === micRequestRef.current) {
+        micStartingRef.current = false;
+        setIsRecordStarting(false);
+      }
     }
+  }
+
+  function cancelRecordingStart() {
+    if (!micStartingRef.current || isRecording) return;
+    micRequestRef.current += 1;
+    micStartingRef.current = false;
+    setIsRecordStarting(false);
+    setError(null);
+    setPhase("Recording start cancelled");
+    setScreen("home");
   }
 
   function releaseLiveInput() {
@@ -471,10 +492,8 @@ export default function App() {
     if (!liveActiveRef.current && !liveStopRequestedRef.current) return;
 
     const sampleRate = liveSampleRateRef.current;
-    const targetFrames = sampleRate * (liveQuality === "accurate" ? 8 : 5);
     const availableFrames = livePendingFramesRef.current;
     const shouldFlush = forceFlush || liveStopRequestedRef.current;
-    if (availableFrames < targetFrames && !shouldFlush) return;
     if (availableFrames < sampleRate * 0.8) {
       if (shouldFlush) {
         liveChunksRef.current = [];
@@ -484,25 +503,30 @@ export default function App() {
       return;
     }
 
-    const combined = new Float32Array(availableFrames);
-    let offset = 0;
-    for (const chunk of liveChunksRef.current) {
-      combined.set(chunk, offset);
-      offset += chunk.length;
-    }
-
-    const windowFrames = Math.min(combined.length, targetFrames);
-    const finalWindow = shouldFlush && combined.length <= targetFrames;
     const overlapSeconds = liveQuality === "accurate" ? 1.25 : 0.6;
-    const overlapFrames = finalWindow ? 0 : Math.min(Math.floor(sampleRate * overlapSeconds), Math.floor(windowFrames / 5));
-    const consumedFrames = Math.max(1, windowFrames - overlapFrames);
-    const windowAudio = combined.slice(0, windowFrames);
-    const remaining = combined.slice(consumedFrames);
-    liveChunksRef.current = remaining.length ? [remaining] : [];
-    livePendingFramesRef.current = remaining.length;
+    let window;
+    try {
+      window = takeLiveWindow(
+        liveChunksRef.current,
+        availableFrames,
+        sampleRate,
+        liveQuality === "accurate" ? 8 : 5,
+        overlapSeconds,
+        shouldFlush
+      );
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Live audio buffer is invalid.");
+      discardActiveLiveTranscription();
+      return;
+    }
+    if (!window) return;
+
+    const windowAudio = window.audio;
+    liveChunksRef.current = window.remainingChunks;
+    livePendingFramesRef.current = window.remainingFrames;
     const windowStartSec = liveProcessedSecondsRef.current;
-    liveProcessedSecondsRef.current += consumedFrames / sampleRate;
-    const discardBeforeSec = windowStartSec > 0 ? (overlapFrames / sampleRate || 1) : 0;
+    liveProcessedSecondsRef.current += window.consumedFrames / sampleRate;
+    const discardBeforeSec = windowStartSec > 0 ? window.overlapFrames / sampleRate : 0;
 
     try {
       const buffer = audioContext.createBuffer(1, windowAudio.length, sampleRate);
@@ -565,6 +589,16 @@ export default function App() {
     liveAudioContextRef.current = null;
     setIsLiveTranscribing(false);
     setLiveElapsed(0);
+  }
+
+  function cancelLiveStart() {
+    if (!isLiveStarting || liveActiveRef.current) return;
+    micRequestRef.current += 1;
+    micStartingRef.current = false;
+    setIsLiveStarting(false);
+    setError(null);
+    setPhase("Live start cancelled");
+    setScreen("home");
   }
 
   async function startLiveTranscription() {
@@ -653,15 +687,13 @@ export default function App() {
           if (message.file) setPhase("Loading local Whisper · " + message.file);
         } else if (message.type === "live-complete") {
           liveInFlightRef.current = false;
-          const accepted = message.segments.filter((segment) =>
-            message.windowStartSec === 0 || segment.startSec >= message.discardBeforeSec
+          const mapped = mapLiveWindowSegments(
+            message.segments,
+            message.windowStartSec,
+            message.discardBeforeSec,
+            liveSegmentIdRef.current + 1
           );
-          const mapped = accepted.map((segment) => ({
-            ...segment,
-            id: ++liveSegmentIdRef.current,
-            startSec: Number((segment.startSec + message.windowStartSec).toFixed(2)),
-            endSec: Number((segment.endSec + message.windowStartSec).toFixed(2))
-          }));
+          if (mapped.length) liveSegmentIdRef.current = mapped[mapped.length - 1].id;
           if (mapped.length) setSegments((current) => [...current, ...mapped]);
           if (liveStopRequestedRef.current) {
             setPhase("Finishing the last words…");
@@ -725,28 +757,30 @@ export default function App() {
         }
       }, 500);
     } catch (reason) {
-      releaseLiveInput();
       stream?.getTracks().forEach((track) => track.stop());
       if (audioContext && audioContext.state !== "closed") await audioContext.close().catch(() => undefined);
       worker?.terminate();
-      if (liveWorkerRef.current === worker) liveWorkerRef.current = null;
-      if (liveTimerRef.current !== null) window.clearInterval(liveTimerRef.current);
-      liveTimerRef.current = null;
-      liveChunksRef.current = [];
-      livePendingFramesRef.current = 0;
-      liveInFlightRef.current = false;
-      liveAudioContextRef.current = null;
-      liveStreamRef.current = null;
-      liveActiveRef.current = false;
-      liveStopRequestedRef.current = false;
-      setIsLiveTranscribing(false);
       if (requestId === micRequestRef.current) {
+        releaseLiveInput();
+        if (liveWorkerRef.current === worker) liveWorkerRef.current = null;
+        if (liveTimerRef.current !== null) window.clearInterval(liveTimerRef.current);
+        liveTimerRef.current = null;
+        liveChunksRef.current = [];
+        livePendingFramesRef.current = 0;
+        liveInFlightRef.current = false;
+        liveAudioContextRef.current = null;
+        liveStreamRef.current = null;
+        liveActiveRef.current = false;
+        liveStopRequestedRef.current = false;
+        setIsLiveTranscribing(false);
         const message = reason instanceof Error ? reason.message : "Could not start live transcription.";
         setError("Live transcription could not start: " + message);
       }
     } finally {
-      if (requestId === micRequestRef.current) micStartingRef.current = false;
-      setIsLiveStarting(false);
+      if (requestId === micRequestRef.current) {
+        micStartingRef.current = false;
+        setIsLiveStarting(false);
+      }
     }
   }
 
@@ -995,6 +1029,8 @@ export default function App() {
 
   const baseName = safeFileName(sessionTitle || selectedFile?.name || "voca-transcript");
   const canExport = segments.length > 0 && !isWorking && !isLiveTranscribing && !isLiveStarting;
+  const navigationLocked = isWorking || isLiveStarting || isLiveTranscribing ||
+    liveStopRequestedRef.current || isRecordStarting || isRecording || micStartingRef.current;
 
   return (
     <div data-theme={theme} className="app-shell voca-simple min-h-screen selection:bg-cyan-300/25 selection:text-cyan-100">
@@ -1005,11 +1041,11 @@ export default function App() {
         </div>
         <div className="simple-header-actions">
           {screen !== "home" && (
-            <button type="button" className="simple-icon-button" onClick={() => setScreen("home")} title="Home" aria-label="Home">
+            <button type="button" className="simple-icon-button" onClick={() => setScreen("home")} disabled={navigationLocked} title="Home" aria-label="Home">
               <ArrowLeft size={17} />
             </button>
           )}
-          <button type="button" className="simple-icon-button" onClick={() => setScreen("history")} title="History" aria-label="History">
+          <button type="button" className="simple-icon-button" onClick={() => setScreen("history")} disabled={navigationLocked} title="History" aria-label="History">
             <History size={17} />
           </button>
           <button
@@ -1049,7 +1085,7 @@ export default function App() {
                 type="button"
                 className="home-action home-action-live"
                 onClick={() => void startLiveTranscription()}
-                disabled={!engineReady || isLiveStarting || isWorking}
+                disabled={engineChecking || !engineReady || isLiveStarting || isWorking}
               >
                 <span className="home-action-orb"><AudioLines size={28} /></span>
                 <span className="home-action-label">Live</span>
@@ -1074,7 +1110,8 @@ export default function App() {
               </button>
             </div>
 
-            {!engineReady && <div className="home-error">Offline speech engine is unavailable.</div>}
+            {engineChecking && <div className="home-privacy">Preparing offline engine…</div>}
+            {!engineChecking && !engineReady && <div className="home-error">Offline speech engine is unavailable.</div>}
             {error && <div role="alert" className="simple-error">{error}</div>}
             <div className="home-privacy"><ShieldCheck size={13} /> Private · Processed on this device</div>
           </section>
@@ -1135,8 +1172,8 @@ export default function App() {
                 <button
                   type="button"
                   className="call-end-button"
-                  onClick={stopLiveTranscription}
-                  disabled={!isLiveTranscribing}
+                  onClick={isLiveStarting ? cancelLiveStart : stopLiveTranscription}
+                  disabled={!isLiveStarting && !isLiveTranscribing}
                   aria-label="End live transcription"
                   title="End live transcription"
                 >
@@ -1260,18 +1297,18 @@ export default function App() {
         {screen === "record" && (
           <section className="record-session-screen">
             <div className="record-session-orb"><Mic size={31} /></div>
-            <h1>{isRecording ? "Recording" : "Microphone"}</h1>
+            <h1>{isRecordStarting ? "Connecting…" : isRecording ? "Recording" : "Microphone"}</h1>
             <div className="record-clock">{formatClock(recordSeconds)}</div>
-            <p>{isRecording ? "Speak now. Stop when you are done." : "Start a microphone recording."}</p>
+            <p>{isRecordStarting ? "Allow microphone access or cancel." : isRecording ? "Speak now. Stop when you are done." : "Start a microphone recording."}</p>
             <button
               type="button"
-              className={isRecording ? "call-end-button" : "record-start-button"}
-              onClick={isRecording ? stopRecording : () => void startRecording()}
-              aria-label={isRecording ? "Stop recording" : "Start recording"}
+              className={isRecording || isRecordStarting ? "call-end-button" : "record-start-button"}
+              onClick={isRecordStarting ? cancelRecordingStart : isRecording ? stopRecording : () => void startRecording()}
+              aria-label={isRecording ? "Stop recording" : isRecordStarting ? "Cancel microphone access" : "Start recording"}
             >
-              {isRecording ? <PhoneOff size={25} /> : <Mic size={25} />}
+              {isRecording || isRecordStarting ? <PhoneOff size={25} /> : <Mic size={25} />}
             </button>
-            <span className="call-end-label">{isRecording ? "Stop" : "Record"}</span>
+            <span className="call-end-label">{isRecording ? "Stop" : isRecordStarting ? "Cancel" : "Record"}</span>
             {error && <div role="alert" className="simple-error">{error}</div>}
           </section>
         )}
