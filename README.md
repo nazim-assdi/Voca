@@ -8,6 +8,7 @@ Voca is a local-first speech transcription studio. Audio is decoded and transcri
 - Automatic language detection or manually selected spoken language.
 - Minimal three-action start screen: Live, File and Record. Live opens a focused live transcript with a call-style end control; completed sessions expose Copy, TXT, SRT, VTT, JSON and Translate actions.
 - Capture-safe navigation and cancellable microphone permission startup, with stale microphone requests prevented from interfering with a newer session.
+- Unmount cleanup invalidates pending microphone permission and audio decode jobs, stops active streams and detaches recorder callbacks.
 - Bounded live-audio window extraction, timestamp-aware overlap handling and multilingual repeated-word trimming at chunk boundaries.
 - Regression checks cover microphone cancellation races, bounded chunk extraction, overlap-boundary segments and Bengali/Arabic repeated-word handling.
 - Unicode-aware chunk de-duplication is tested against Bengali and Arabic text, without trimming repeated phrases later in the same window.
