@@ -113,7 +113,7 @@ interface TextToken {
 }
 
 function tokenizeSpeech(text: string): TextToken[] {
-  const matches = text.matchAll(/[\\p{L}\\p{M}\\p{N}]+(?:['’][\\p{L}\\p{M}\\p{N}]+)*/gu);
+  const matches = text.matchAll(/[\p{L}\p{M}\p{N}]+(?:['’][\p{L}\p{M}\p{N}]+)*/gu);
   return Array.from(matches, (match) => ({
     value: match[0].normalize("NFKC").toLocaleLowerCase(),
     end: (match.index ?? 0) + match[0].length
@@ -152,7 +152,7 @@ export function removeLiveTextOverlap(
 
   let firstText = segment.text;
   if (overlap > 0) {
-    firstText = firstText.slice(tokens[overlap - 1].end).replace(/^[\\s,;:!?،؛।.…—–-]+/u, "");
+    firstText = firstText.slice(tokens[overlap - 1].end).replace(/^[\s,;:!?،؛।.…—–-]+/u, "");
   }
 
   const result = firstText.trim()
