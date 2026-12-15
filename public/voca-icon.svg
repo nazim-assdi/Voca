@@ -1,13 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
-    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#42e4db"/>
-      <stop offset="1" stop-color="#5687ff"/>
-    </linearGradient>
+    <linearGradient id="glassA" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#c9fff8" stop-opacity=".96"/><stop offset=".22" stop-color="#45f4d7" stop-opacity=".88"/><stop offset=".68" stop-color="#08b9d5" stop-opacity=".82"/><stop offset="1" stop-color="#1648c9" stop-opacity=".96"/></linearGradient>
+    <linearGradient id="glassB" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e6ffff" stop-opacity=".9"/><stop offset=".45" stop-color="#30d9ed" stop-opacity=".8"/><stop offset="1" stop-color="#2538b8" stop-opacity=".94"/></linearGradient>
+    <linearGradient id="shine" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity=".88"/><stop offset=".45" stop-color="#d8ffff" stop-opacity=".3"/><stop offset="1" stop-color="#fff" stop-opacity=".05"/></linearGradient>
+    <filter id="glow" x="-60%" y="-40%" width="220%" height="190%"><feGaussianBlur stdDeviation="15"/></filter>
+    <filter id="shadow" x="-50%" y="-30%" width="200%" height="180%"><feGaussianBlur in="SourceAlpha" stdDeviation="8"/><feOffset dy="10"/><feComponentTransfer><feFuncA type="linear" slope=".35"/></feComponentTransfer><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>
   </defs>
-  <rect width="512" height="512" rx="116" fill="#0b1422"/>
-  <rect x="24" y="24" width="464" height="464" rx="100" fill="none" stroke="#ffffff" stroke-opacity=".08" stroke-width="4"/>
-  <g fill="none" stroke="url(#g)" stroke-linecap="round" stroke-width="28">
-    <path d="M126 214v84M178 158v196M230 116v280M282 174v164M334 138v236M386 210v92"/>
+  <g opacity=".42" filter="url(#glow)" fill="#14d9e8"><rect x="74" y="194" width="66" height="156" rx="33"/><rect x="158" y="122" width="66" height="268" rx="33"/><rect x="242" y="54" width="66" height="404" rx="33"/><rect x="326" y="122" width="66" height="268" rx="33"/><rect x="410" y="194" width="28" height="156" rx="14"/></g>
+  <g filter="url(#shadow)">
+    <g fill="url(#glassA)" stroke="#a8fff6" stroke-opacity=".78" stroke-width="4"><rect x="62" y="178" width="70" height="166" rx="35"/><rect x="146" y="106" width="70" height="310" rx="35"/><rect x="230" y="36" width="70" height="440" rx="35"/></g>
+    <g fill="url(#glassB)" stroke="#a9f8ff" stroke-opacity=".8" stroke-width="4"><rect x="314" y="106" width="70" height="310" rx="35"/><rect x="398" y="178" width="70" height="166" rx="35"/></g>
+    <g fill="none" stroke="url(#shine)" stroke-linecap="round"><path stroke-width="8" d="M78 214V304 M162 145V355 M246 76V420"/><path stroke-width="7" d="M330 145V355 M414 214V304"/></g>
+    <g fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="3"><rect x="68" y="184" width="58" height="154" rx="29"/><rect x="152" y="112" width="58" height="298" rx="29"/><rect x="236" y="42" width="58" height="428" rx="29"/><rect x="320" y="112" width="58" height="298" rx="29"/><rect x="404" y="184" width="58" height="154" rx="29"/></g>
   </g>
 </svg>

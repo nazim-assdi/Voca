@@ -1212,7 +1212,7 @@ export default function App() {
     <div data-theme={theme} className="app-shell voca-simple min-h-screen selection:bg-cyan-300/25 selection:text-cyan-100">
       <header className="simple-header">
         <div className="simple-brand">
-          <div className="brand-mark"><AudioLines size={20} strokeWidth={2.2} /></div>
+          <div className="brand-mark"><img src="/voca-icon.svg" alt="" /></div>
           <span>voca<span className="brand-dot">.</span></span>
         </div>
         <div className="simple-header-actions">
@@ -1251,7 +1251,7 @@ export default function App() {
         {screen === "home" && (
           <section className="home-screen">
             <div className="home-brand-block">
-              <div className="home-orbit"><AudioLines size={35} /></div>
+              <div className="home-orbit"><img src="/voca-icon.svg" alt="Voca" /></div>
               <div className="home-wordmark">Voca</div>
               <div className="home-subtitle">Offline voice to text</div>
             </div>

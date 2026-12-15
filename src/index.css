@@ -49,16 +49,12 @@
   background: rgba(8,13,22,.82);
 }
 .brand-mark {
-  display: grid;
-  width: 42px;
-  height: 42px;
-  place-items: center;
-  border: 1px solid rgba(125, 240, 234, .24);
-  border-radius: 15px;
-  color: #a5f3fc;
-  background: linear-gradient(145deg, rgba(32,201,190,.18), rgba(67,103,245,.18));
-  box-shadow: inset 0 1px rgba(255,255,255,.08), 0 8px 28px rgba(0,0,0,.18);
+  display:grid; width:42px; height:42px; place-items:center; overflow:hidden;
+  border:1px solid rgba(125,240,234,.24); border-radius:15px;
+  background:linear-gradient(145deg,rgba(32,201,190,.12),rgba(67,103,245,.12));
+  box-shadow:inset 0 1px rgba(255,255,255,.08),0 8px 28px rgba(0,0,0,.18);
 }
+.brand-mark img { display:block; width:115%; height:115%; object-fit:contain; filter:drop-shadow(0 3px 8px rgba(34,211,238,.22)); }
 .offline-pill, .live-tag {
   display: inline-flex;
   align-items: center;
@@ -1086,7 +1082,9 @@ body,
   border:1px solid rgba(94,234,212,.22); border-radius:27px;
   background:linear-gradient(145deg,rgba(20,184,166,.14),rgba(59,130,246,.07));
   color:#76eee2; box-shadow:0 0 0 12px rgba(20,184,166,.025),0 18px 55px rgba(0,0,0,.22);
+  overflow:hidden;
 }
+.home-orbit img { display:block; width:112%; height:112%; object-fit:contain; filter:drop-shadow(0 8px 16px rgba(34,211,238,.2)); }
 .home-wordmark { margin-top:18px; color:#f1f5f9; font-size:30px; font-weight:750; letter-spacing:-.055em; }
 .home-subtitle { margin-top:5px; color:#738398; font-size:11px; letter-spacing:.06em; }
 .home-actions {
