@@ -19,6 +19,8 @@ type LiveWorkerReply = WorkerReply | {
   discardBeforeSec: number;
 } | { type: "live-error"; message: string };
 
+type LiveQuality = "accurate" | "balanced";
+
 const MAX_AUDIO_BYTES = 150 * 1024 * 1024;
 const MAX_RECORDING_SECONDS = 20 * 60;
 const MAX_AUDIO_SECONDS = 20 * 60;
@@ -127,6 +129,7 @@ export default function App() {
   const [isLiveTranscribing, setIsLiveTranscribing] = useState(false);
   const [isLiveStarting, setIsLiveStarting] = useState(false);
   const [liveElapsed, setLiveElapsed] = useState(0);
+  const [liveQuality, setLiveQuality] = useState<LiveQuality>("accurate");
   const [isWorking, setIsWorking] = useState(false);
   const [progress, setProgress] = useState(0);
   const [phase, setPhase] = useState("Ready for offline transcription");
@@ -435,7 +438,7 @@ export default function App() {
     if (!liveActiveRef.current && !liveStopRequestedRef.current) return;
 
     const sampleRate = liveSampleRateRef.current;
-    const targetFrames = sampleRate * 5;
+    const targetFrames = sampleRate * (liveQuality === "accurate" ? 8 : 5);
     const availableFrames = livePendingFramesRef.current;
     const shouldFlush = forceFlush || liveStopRequestedRef.current;
     if (availableFrames < targetFrames && !shouldFlush) return;
@@ -457,7 +460,8 @@ export default function App() {
 
     const windowFrames = Math.min(combined.length, targetFrames);
     const finalWindow = shouldFlush && combined.length <= targetFrames;
-    const overlapFrames = finalWindow ? 0 : Math.min(Math.floor(sampleRate * 0.6), Math.floor(windowFrames / 5));
+    const overlapSeconds = liveQuality === "accurate" ? 1.25 : 0.6;
+    const overlapFrames = finalWindow ? 0 : Math.min(Math.floor(sampleRate * overlapSeconds), Math.floor(windowFrames / 5));
     const consumedFrames = Math.max(1, windowFrames - overlapFrames);
     const windowAudio = combined.slice(0, windowFrames);
     const remaining = combined.slice(consumedFrames);
@@ -485,6 +489,7 @@ export default function App() {
         type: "live-transcribe",
         audio: samples,
         language,
+        quality: liveQuality,
         windowStartSec,
         discardBeforeSec
       }, [samples.buffer as ArrayBuffer]);
