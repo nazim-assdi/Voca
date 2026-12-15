@@ -6,7 +6,9 @@ Voca is a local-first speech transcription studio. Audio is decoded and transcri
 
 - Offline multilingual Whisper Tiny transcription, including Bengali, English, Arabic, Urdu and many additional Whisper languages.
 - Automatic language detection or manually selected spoken language.
-- Faster direct live microphone transcription with 5-second rolling audio windows, short overlap and a persistent local Whisper worker.
+- Direct live microphone transcription with a live-first workspace and a persistent local Whisper worker.
+- Best-accuracy live mode uses 8-second windows, 1.25-second overlap and two-beam decoding; Faster response mode uses shorter windows and greedy decoding. Beam search may increase latency.
+- Spoken-language selection is available to reduce errors from automatic language detection. Review names, numbers and unclear words before sharing.
 - Windows desktop uses up to 4 shared-memory WASM CPU threads when cross-origin isolation is available; otherwise Voca safely uses one compatible thread.
 - Optional microphone recording with a memory-conscious 20-minute session limit.
 - Audio normalization option for quiet recordings.
@@ -19,7 +21,7 @@ Voca is a local-first speech transcription studio. Audio is decoded and transcri
 ## Desktop and mobile builds
 
 GitHub Actions builds:
-- Windows x64 NSIS installer (Voca Setup 1.4.0.exe).
+- Windows x64 NSIS installer (Voca Setup 1.5.0.exe).
 - Android debug APK (app-debug.apk) for sideloading.
 
 Open the repository's Actions tab and download the Voca-Windows-x64-Installer or Voca-Android-APK artifact. The Android APK is debug-signed for direct testing/sideloading; Play Store publishing requires a separately managed release signing key. The Windows installer is not code-signed and may show a SmartScreen warning.
@@ -52,7 +54,7 @@ To create and build Android locally (Android SDK + JDK 21 required):
 
 ## Model and performance
 
-Default engine: onnx-community/whisper-tiny, multilingual, Q8/INT8 ONNX weights, running through Transformers.js and ONNX Runtime Web on CPU/WASM. The smaller model and one-thread CPU runtime are chosen to reduce memory pressure on 8 GB computers. Tiny is faster and lighter than Base/Small, but can be less accurate, especially with noisy recordings, accents or less-resourced languages.
+Default engine: onnx-community/whisper-tiny, multilingual, Q8/INT8 ONNX weights, running through Transformers.js and ONNX Runtime Web on CPU/WASM. The smaller model and adaptive CPU runtime are chosen to reduce memory pressure on 8 GB computers. Tiny is faster and lighter than Base/Small, but can be less accurate, especially with noisy recordings, accents or less-resourced languages.
 
 Voca limits one recording to 20 minutes and 150 MB to avoid large decoded-audio allocations. The audio conversion path downmixes and resamples in one pass instead of creating several full-length intermediate buffers. Actual performance still depends on the device, WebView/browser codecs and available memory.
 
