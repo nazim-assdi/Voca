@@ -7,7 +7,7 @@ import {
 import type { SavedSession, TranscriptSegment, WorkerReply } from "./types";
 import { formatClock, resampleTo16k, resampleTo16kAsync } from "./utils/audio";
 import { formatJson, formatSrt, formatTxt, formatVtt } from "./utils/exports";
-import { mapLiveWindowSegments, takeLiveWindow } from "./utils/live";
+import { mapLiveWindowSegments, removeLiveTextOverlap, takeLiveWindow } from "./utils/live";
 import { deleteSavedSession, listSavedSessions, saveSession } from "./utils/storage";
 
 type Theme = "dark" | "light";
@@ -694,8 +694,13 @@ export default function App() {
             message.discardBeforeSec,
             liveSegmentIdRef.current + 1
           );
-          if (mapped.length) liveSegmentIdRef.current = mapped[mapped.length - 1].id;
-          if (mapped.length) setSegments((current) => [...current, ...mapped]);
+          if (mapped.length) {
+            liveSegmentIdRef.current = mapped[mapped.length - 1].id;
+            setSegments((current) => [
+              ...current,
+              ...removeLiveTextOverlap(current, mapped)
+            ]);
+          }
           if (liveStopRequestedRef.current) {
             setPhase("Finishing the last words…");
             processLivePending(true);
