@@ -108,6 +108,30 @@ function saveFile(name: string, content: string, type: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1200);
 }
 
+async function copyTextToClipboard(value: string): Promise<void> {
+  if (navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(value);
+      return;
+    } catch {
+      // Try the local WebView fallback below.
+    }
+  }
+
+  const textarea = document.createElement("textarea");
+  textarea.value = value;
+  textarea.setAttribute("readonly", "");
+  textarea.style.position = "fixed";
+  textarea.style.left = "-9999px";
+  textarea.style.top = "0";
+  document.body.appendChild(textarea);
+  textarea.select();
+  textarea.setSelectionRange(0, textarea.value.length);
+  const copied = document.execCommand("copy");
+  textarea.remove();
+  if (!copied) throw new Error("Clipboard access was blocked. Export the TXT file instead.");
+}
+
 function inspectAudioDuration(file: File): Promise<number> {
   const url = URL.createObjectURL(file);
   const audio = document.createElement("audio");
@@ -894,6 +918,13 @@ export default function App() {
         } else if (message.type === "complete") {
           worker.terminate();
           if (workerRef.current === worker) workerRef.current = null;
+          if (!message.segments.length) {
+            setIsWorking(false);
+            setProgress(100);
+            setPhase("No speech was detected");
+            setError("No speech was detected. Try a clearer recording or select the spoken language.");
+            return;
+          }
           const now = Date.now();
           const completedId = createId();
           const completedTitle = safeFileName(selectedFile.name);
@@ -961,11 +992,11 @@ export default function App() {
   async function copyTranscript() {
     if (!segments.length) return;
     try {
-      await navigator.clipboard.writeText(formatTxt(segments));
+      await copyTextToClipboard(formatTxt(segments));
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1600);
-    } catch {
-      setError("Clipboard access was blocked by the browser. Use the TXT export instead.");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Clipboard access was blocked. Export the TXT file instead.");
     }
   }
 
@@ -1235,6 +1266,15 @@ export default function App() {
             </div>
 
             {fileUrl && <audio ref={audioRef} className="simple-audio-player" controls preload="metadata" src={fileUrl} />}
+
+            {!segments.length && !selectedFile && (
+              <div className="session-empty">
+                <FileText size={24} />
+                <h2>No transcript text</h2>
+                <p>This saved session contains no recognized speech.</p>
+                <button type="button" className="secondary-pill" onClick={clearSession}>Back home</button>
+              </div>
+            )}
 
             {!segments.length && selectedFile && (
               <div className="file-controls">
