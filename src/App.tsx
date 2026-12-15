@@ -8,7 +8,7 @@ import {
 import type { SavedSession, TranscriptSegment, WorkerReply } from "./types";
 import { formatClock, resampleTo16k, resampleTo16kAsync } from "./utils/audio";
 import { formatJson, formatSrt, formatTxt, formatVtt } from "./utils/exports";
-import { mapLiveWindowSegments, removeLiveTextOverlap, takeLiveWindow } from "./utils/live";
+import { mapLiveWindowSegments, removeLiveTextOverlap, shouldWaitForLiveWindow, takeLiveWindow } from "./utils/live";
 import { deleteSavedSession, listSavedSessions, saveSession } from "./utils/storage";
 
 type Theme = "dark" | "light";
@@ -541,7 +541,7 @@ export default function App() {
       if (shouldFlush) finishLiveTranscription();
       return;
     }
-    if (availableFrames < sampleRate * 0.8 && !shouldFlush) return;
+    if (shouldWaitForLiveWindow(availableFrames, sampleRate, shouldFlush)) return;
 
     const overlapSeconds = liveQuality === "accurate" ? 1 : 0.75;
     let liveWindow: ReturnType<typeof takeLiveWindow> = null;
