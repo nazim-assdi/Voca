@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { formatClock, resampleTo16k, resampleTo16kAsync } from "./audio";
 import { formatJson, formatSrt, formatTxt, formatVtt } from "./exports";
 import type { TranscriptSegment } from "../types";
-import { mapLiveWindowSegments, takeLiveWindow } from "./live";
+import { mapLiveWindowSegments, removeLiveTextOverlap, takeLiveWindow } from "./live";
 
 const sample: TranscriptSegment[] = [
   { id: 1, startSec: 0, endSec: 2.4, text: "Hello world." },
@@ -141,4 +141,29 @@ test("live overlap mapping drops repeated-only segments but keeps boundary-cross
   assert.equal(mapped[0].endSec, 8.45);
   assert.equal(mapped[1].text, "New words");
   assert.equal(mapped[1].startSec, 8.45);
+});
+
+
+test("live rolling transcript removes repeated Bengali boundary words without changing new text", () => {
+  const previous: TranscriptSegment[] = [
+    { id: 1, startSec: 0, endSec: 5, text: "আমি ভালো আছি" }
+  ];
+  const incoming: TranscriptSegment[] = [
+    { id: 2, startSec: 5, endSec: 8, text: "ভালো আছি, আজ কাজ করব।" }
+  ];
+  const result = removeLiveTextOverlap(previous, incoming);
+  assert.equal(result.length, 1);
+  assert.equal(result[0].text, "আজ কাজ করব।");
+});
+
+test("live rolling transcript can remove a repeated Arabic phrase at a chunk boundary", () => {
+  const previous: TranscriptSegment[] = [
+    { id: 1, startSec: 0, endSec: 5, text: "مرحبا بك" }
+  ];
+  const incoming: TranscriptSegment[] = [
+    { id: 2, startSec: 5, endSec: 8, text: "مرحبا بك في فوكــا" }
+  ];
+  const result = removeLiveTextOverlap(previous, incoming);
+  assert.equal(result.length, 1);
+  assert.equal(result[0].text, "في فوكــا");
 });
