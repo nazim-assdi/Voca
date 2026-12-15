@@ -166,7 +166,7 @@ async function handleMessage(message: InputMessage): Promise<void> {
       stride_length_s: 5,
       task: "transcribe",
       max_new_tokens: isLive ? (message.quality === "accurate" ? 192 : 128) : 256,
-      num_beams: isLive ? (message.quality === "accurate" ? 2 : 1) : 1
+      num_beams: isLive ? (message.quality === "accurate" ? 2 : 1) : 2
     };
     if (message.language && message.language !== "auto") options.language = message.language;
 
