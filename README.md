@@ -9,6 +9,7 @@ Voca is a local-first speech transcription studio. Audio is decoded and transcri
 - Minimal three-action start screen: Live, File and Record. Live opens a focused live transcript with a call-style end control; completed sessions expose Copy, TXT, SRT, VTT, JSON and Translate actions.
 - Capture-safe navigation and cancellable microphone permission startup, with stale microphone requests prevented from interfering with a newer session.
 - Bounded live-audio window extraction, timestamp-aware overlap handling and multilingual repeated-word trimming at chunk boundaries.
+- Regression checks cover microphone cancellation races, bounded chunk extraction, overlap-boundary segments and Bengali/Arabic repeated-word handling.
 - Best-accuracy live mode uses 8-second windows, 1.25-second overlap and two-beam decoding; Faster response mode uses shorter windows and greedy decoding. Beam search may increase latency.
 - Spoken-language selection is available in the file workflow to reduce errors from automatic language detection. The Translate action explains that an offline translation model is not bundled yet.
 - Windows desktop uses up to 4 shared-memory WASM CPU threads when cross-origin isolation is available; otherwise Voca safely uses one compatible thread.
