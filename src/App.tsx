@@ -185,7 +185,7 @@ export default function App() {
   const [isLiveTranscribing, setIsLiveTranscribing] = useState(false);
   const [isLiveStarting, setIsLiveStarting] = useState(false);
   const [liveElapsed, setLiveElapsed] = useState(0);
-  const [liveQuality, setLiveQuality] = useState<LiveQuality>("accurate");
+  const [liveQuality, setLiveQuality] = useState<LiveQuality>("balanced");
   const [isWorking, setIsWorking] = useState(false);
   const [progress, setProgress] = useState(0);
   const [phase, setPhase] = useState("Ready for offline transcription");
@@ -541,14 +541,14 @@ export default function App() {
       return;
     }
 
-    const overlapSeconds = liveQuality === "accurate" ? 1.25 : 0.6;
+    const overlapSeconds = liveQuality === "accurate" ? 1 : 0.75;
     let liveWindow: ReturnType<typeof takeLiveWindow> = null;
     try {
       liveWindow = takeLiveWindow(
         liveChunksRef.current,
         availableFrames,
         sampleRate,
-        liveQuality === "accurate" ? 8 : 5,
+        liveQuality === "accurate" ? 6 : 4,
         overlapSeconds,
         shouldFlush
       );
@@ -1211,7 +1211,7 @@ export default function App() {
                     <i /><i /><i /><i /><i /><i /><i /><i /><i />
                   </div>
                   <h2>{isLiveStarting ? "Connecting…" : isLiveTranscribing ? "Transcribe Live" : "No speech yet"}</h2>
-                  <p>{isLiveTranscribing ? "Speak clearly. Your words will appear here." : phase === "No speech was detected" ? "No speech was detected. Try again in a quieter place." : "Start a live session to begin."}</p>
+                  <p>{isLiveTranscribing ? (phase.toLowerCase().includes("transcrib") || phase.toLowerCase().includes("prepar") ? phase : "Speak clearly. " + phase) : phase === "No speech was detected" ? "No speech was detected. Try again in a quieter place." : "Start a live session to begin."}</p>
                 </div>
               )}
             </div>
