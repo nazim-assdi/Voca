@@ -971,30 +971,26 @@ export default function App() {
         </div>
       </header>
 
-      <main className="relative z-10 mx-auto max-w-[1440px] px-4 pb-12 pt-9 sm:px-8 sm:pt-12">
-        <section className="mb-8 flex flex-col justify-between gap-5 lg:mb-10 lg:flex-row lg:items-end">
-          <div className="max-w-2xl">
-            <div className="eyebrow"><Sparkles size={13} /> ON-DEVICE SPEECH RECOGNITION</div>
-            <h1 className="mt-4 text-[34px] font-semibold leading-[1.08] tracking-[-0.055em] text-white sm:text-[48px]">
-              Your voice.<br className="sm:hidden" /> Your words. <span className="heading-gradient">Your privacy.</span>
+      <main className="relative z-10 mx-auto max-w-[1320px] px-4 pb-8 pt-6 sm:px-7 sm:pt-8">
+        <section className="workspace-intro mb-6">
+          <div>
+            <div className="eyebrow"><Sparkles size={12} /> PRIVATE OFFLINE TRANSCRIPTION</div>
+            <h1 className="mt-2 text-[30px] font-semibold leading-tight tracking-[-0.045em] text-white sm:text-[38px]">
+              Speak naturally. <span className="heading-gradient">See it written.</span>
             </h1>
-            <p className="mt-4 max-w-xl text-[14px] leading-7 text-slate-400 sm:text-[15px]">
-              A focused transcription studio with local multilingual AI, editable captions and private session history — no cloud uploads or API keys.
+            <p className="mt-2 text-[13px] text-slate-400">
+              Live speech, editable text and private local history.
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="trust-chip"><ShieldCheck size={15} /> Stays on this device</div>
-            <div className="trust-chip"><HardDrive size={15} /> Local AI engine</div>
-            <div className="trust-chip"><FolderClock size={15} /> Autosaved sessions</div>
-          </div>
+          <div className="workspace-proof"><ShieldCheck size={14} /> Your audio stays on this device</div>
         </section>
 
         <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(320px,0.78fr)_minmax(0,1.22fr)]">
           <section className="panel overflow-hidden">
             <div className="panel-heading">
               <div>
-                <div className="section-kicker">01 / INPUT</div>
-                <h2 className="mt-1 text-[18px] font-semibold tracking-tight text-white">Bring your audio</h2>
+                <div className="section-kicker">01 · CAPTURE</div>
+                <h2 className="mt-1 text-[17px] font-semibold tracking-tight text-white">Live or import</h2>
               </div>
               <div className="panel-icon"><FileAudio size={18} /></div>
             </div>
@@ -1147,7 +1143,7 @@ export default function App() {
           <section className="panel transcript-panel">
             <div className="panel-heading">
               <div className="min-w-0 flex-1">
-                <div className="section-kicker">02 / TRANSCRIPT</div>
+                <div className="section-kicker">02 · TRANSCRIPT</div>
                 <input
                   aria-label="Transcript title"
                   className="session-title-input mt-1"
@@ -1158,7 +1154,7 @@ export default function App() {
                 />
               </div>
               <div className="flex items-center gap-2">
-                <div className="live-tag"><span className="status-dot" /> PRIVATE</div>
+                <div className="live-tag"><span className="status-dot" /> {isLiveTranscribing ? "LIVE" : "LOCAL"}</div>
                 <button type="button" className="subtle-icon" onClick={clearSession} title="Clear session" aria-label="Clear session"><X size={16} /></button>
               </div>
             </div>
@@ -1306,16 +1302,11 @@ export default function App() {
           <div className="panel-footer"><ShieldCheck size={14} /> Session history contains transcript text only. Original audio files are never stored in the library.</div>
         </section>
 
-        <section className="mt-5 grid grid-cols-1 gap-3 md:grid-cols-3">
-          <div className="feature-tile"><div className="feature-icon"><HardDrive size={16} /></div><div><div className="text-[12px] font-semibold text-slate-200">On-device AI</div><div className="mt-1 text-[10px] text-slate-500">No API keys or cloud accounts</div></div></div>
-          <div className="feature-tile"><div className="feature-icon"><AudioLines size={16} /></div><div><div className="text-[12px] font-semibold text-slate-200">Multilingual Whisper</div><div className="mt-1 text-[10px] text-slate-500">Broad language coverage with Tiny</div></div></div>
-          <div className="feature-tile"><div className="feature-icon"><ShieldCheck size={16} /></div><div><div className="text-[12px] font-semibold text-slate-200">Private workspace</div><div className="mt-1 text-[10px] text-slate-500">Local history · autosave · exports</div></div></div>
-        </section>
-
-        <footer className="mt-8 flex flex-col items-center justify-between gap-2 border-t border-white/[0.06] pt-5 text-[10px] text-slate-600 sm:flex-row">
-          <span>VOCA · LOCAL SPEECH WORKSPACE</span>
-          <span>Designed for focused work. Built to stay offline.</span>
+        <footer className="mt-6 flex flex-col items-center justify-between gap-2 border-t border-white/[0.06] pt-4 text-[10px] text-slate-600 sm:flex-row">
+          <span>VOCA · PRIVATE SPEECH WORKSPACE</span>
+          <span>Local AI · No cloud uploads</span>
         </footer>
+
       </main>
     </div>
   );
