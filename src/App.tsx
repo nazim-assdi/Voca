@@ -531,7 +531,7 @@ export default function App() {
 
     try {
       const buffer = audioContext.createBuffer(1, windowAudio.length, sampleRate);
-      buffer.copyToChannel(windowAudio, 0);
+      buffer.getChannelData(0).set(windowAudio);
       const samples = resampleTo16k(buffer, { normalize: true });
       if (!samples.length) {
         if (liveStopRequestedRef.current) {
