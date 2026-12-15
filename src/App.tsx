@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Capacitor } from "@capacitor/core";
 import {
   ArrowLeft, AudioLines, Check, CheckCircle2, Copy, Download,
   FileAudio, FileJson, FileText, History, Languages, LoaderCircle,
@@ -758,7 +759,10 @@ export default function App() {
 
   async function startLiveTranscription() {
     if (liveActiveRef.current || liveStopRequestedRef.current || isWorking || isRecording || micStartingRef.current) return;
-    if (startOnlineLiveTranscription()) return;
+    // Capacitor Android uses bundled local Whisper because browser SpeechRecognition
+    // support in Android WebView is inconsistent across devices.
+    const isNativeAndroid = Capacitor.isNativePlatform() && Capacitor.getPlatform() === "android";
+    if (!isNativeAndroid && startOnlineLiveTranscription()) return;
     if (onlineLiveRef.current) return;
     if (!engineReady) {
       setError("The local Whisper model is not ready. Rebuild Voca with the offline model setup first.");
@@ -772,6 +776,10 @@ export default function App() {
     setError(null);
     setScreen("live");
     setShowTranslationInfo(false);
+    if (isNativeAndroid) {
+      setLiveQuality("accurate");
+      setPhase("Android · local Whisper · preparing microphone");
+    }
     micStartingRef.current = true;
     setIsLiveStarting(true);
     shouldAutoScrollLiveRef.current = true;
