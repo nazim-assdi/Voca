@@ -351,6 +351,7 @@ export default function App() {
     setSelectedFile(file);
     setScreen("file");
     setShowTranslationInfo(false);
+    setCopied(false);
     setSegments([]);
     setSessionId(null);
     setSessionCreatedAt(0);
@@ -504,9 +505,9 @@ export default function App() {
     }
 
     const overlapSeconds = liveQuality === "accurate" ? 1.25 : 0.6;
-    let window;
+    let liveWindow: ReturnType<typeof takeLiveWindow> = null;
     try {
-      window = takeLiveWindow(
+      liveWindow = takeLiveWindow(
         liveChunksRef.current,
         availableFrames,
         sampleRate,
@@ -519,14 +520,14 @@ export default function App() {
       discardActiveLiveTranscription();
       return;
     }
-    if (!window) return;
+    if (!liveWindow) return;
 
-    const windowAudio = window.audio;
-    liveChunksRef.current = window.remainingChunks;
-    livePendingFramesRef.current = window.remainingFrames;
+    const windowAudio = liveWindow.audio;
+    liveChunksRef.current = liveWindow.remainingChunks;
+    livePendingFramesRef.current = liveWindow.remainingFrames;
     const windowStartSec = liveProcessedSecondsRef.current;
-    liveProcessedSecondsRef.current += window.consumedFrames / sampleRate;
-    const discardBeforeSec = windowStartSec > 0 ? window.overlapFrames / sampleRate : 0;
+    liveProcessedSecondsRef.current += liveWindow.consumedFrames / sampleRate;
+    const discardBeforeSec = windowStartSec > 0 ? liveWindow.overlapFrames / sampleRate : 0;
 
     try {
       const buffer = audioContext.createBuffer(1, windowAudio.length, sampleRate);
