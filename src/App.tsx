@@ -229,6 +229,8 @@ export default function App() {
   const liveStopRequestedRef = useRef(false);
   const liveStartTimestampRef = useRef(0);
   const liveSegmentIdRef = useRef(0);
+  const onlineRecognitionRef = useRef<any>(null);
+  const onlineLiveRef = useRef(false);
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", theme === "dark");
@@ -597,6 +599,13 @@ export default function App() {
   }
 
   function stopLiveTranscription() {
+    if (onlineLiveRef.current && onlineRecognitionRef.current) {
+      liveActiveRef.current = false;
+      liveStopRequestedRef.current = true;
+      setPhase("Finishing online transcription…");
+      try { onlineRecognitionRef.current.stop(); } catch { /* already stopped */ }
+      return;
+    }
     if (!liveActiveRef.current || liveStopRequestedRef.current) return;
     liveActiveRef.current = false;
     liveStopRequestedRef.current = true;
@@ -608,6 +617,11 @@ export default function App() {
   }
 
   function discardActiveLiveTranscription() {
+    if (onlineRecognitionRef.current) {
+      try { onlineRecognitionRef.current.abort(); } catch { /* already stopped */ }
+      onlineRecognitionRef.current = null;
+    }
+    onlineLiveRef.current = false;
     micRequestRef.current += 1;
     micStartingRef.current = false;
     setIsLiveStarting(false);
@@ -639,8 +653,101 @@ export default function App() {
     setScreen("home");
   }
 
+  function startOnlineLiveTranscription(): boolean {
+    const speechWindow = window as Window & { SpeechRecognition?: any; webkitSpeechRecognition?: any };
+    const Recognition = speechWindow.SpeechRecognition || speechWindow.webkitSpeechRecognition;
+    if (!Recognition) return false;
+
+    try {
+      const recognition = new Recognition();
+      onlineRecognitionRef.current = recognition;
+      onlineLiveRef.current = true;
+      liveActiveRef.current = true;
+      liveStopRequestedRef.current = false;
+      liveStartTimestampRef.current = Date.now();
+      liveSegmentIdRef.current = 0;
+      recognition.continuous = true;
+      recognition.interimResults = true;
+      recognition.maxAlternatives = 1;
+      const languageTag = getLanguageTag(language);
+      const regionalTags: Record<string, string> = { bn: "bn-BD", ar: "ar-SA", en: "en-US", hi: "hi-IN", ur: "ur-PK" };
+      recognition.lang = languageTag ? (regionalTags[languageTag] || languageTag) : (navigator.language || "en-US");
+      recognition.onstart = () => {
+        setIsLiveStarting(false);
+        setIsLiveTranscribing(true);
+        setPhase("Online transcription · listening");
+      };
+      recognition.onresult = (event: any) => {
+        const next: TranscriptSegment[] = [];
+        let cursor = 0;
+        for (let i = 0; i < event.results.length; i += 1) {
+          const result = event.results[i];
+          const text = String(result?.[0]?.transcript || "").trim();
+          if (!text) continue;
+          const duration = Math.max(1, text.split(/\\s+/u).length * 0.38);
+          next.push({
+            id: next.length + 1,
+            startSec: Number(cursor.toFixed(2)),
+            endSec: Number((cursor + duration).toFixed(2)),
+            text: text + (result.isFinal ? "" : " …"),
+            estimated: true
+          });
+          cursor += duration;
+        }
+        setSegments(next);
+        liveSegmentIdRef.current = next.length;
+        const elapsed = Math.floor((Date.now() - liveStartTimestampRef.current) / 1000);
+        setLiveElapsed(elapsed);
+        setPhase("Online transcription · " + formatClock(elapsed));
+      };
+      recognition.onerror = (event: any) => {
+        const code = String(event?.error || "unknown");
+        if (code === "no-speech" || code === "aborted") return;
+        setError(code === "not-allowed" || code === "service-not-allowed"
+          ? "Microphone permission or online speech service was blocked. Allow microphone access and use Chrome with internet."
+          : "Online speech recognition error: " + code);
+      };
+      recognition.onend = () => {
+        onlineLiveRef.current = false;
+        onlineRecognitionRef.current = null;
+        liveActiveRef.current = false;
+        liveStopRequestedRef.current = false;
+        setIsLiveStarting(false);
+        setIsLiveTranscribing(false);
+        setPhase(liveSegmentIdRef.current ? "Online transcription complete · saved locally" : "Online transcription ended");
+        if (!liveSegmentIdRef.current) setError((current) => current || "No speech was recognized. Check your internet connection and microphone.");
+      };
+      recognition.start();
+      setIsLiveStarting(true);
+      setScreen("live");
+      setError(null);
+      setShowTranslationInfo(false);
+      shouldAutoScrollLiveRef.current = true;
+      setSelectedFile(null);
+      setSegments([]);
+      setSessionId(createId());
+      setSessionCreatedAt(Date.now());
+      setSessionTitle("Live online transcript");
+      setSourceFileName("Live microphone · online");
+      setSearchQuery("");
+      setLiveElapsed(0);
+      setProgress(0);
+      setSavedStatus("Transcript autosaves on this device");
+      return true;
+    } catch (reason) {
+      onlineLiveRef.current = false;
+      onlineRecognitionRef.current = null;
+      liveActiveRef.current = false;
+      setIsLiveStarting(false);
+      setError("Could not start online speech recognition: " + (reason instanceof Error ? reason.message : String(reason)));
+      return true;
+    }
+  }
+
   async function startLiveTranscription() {
     if (liveActiveRef.current || liveStopRequestedRef.current || isWorking || isRecording || micStartingRef.current) return;
+    if (startOnlineLiveTranscription()) return;
+    if (onlineLiveRef.current) return;
     if (!engineReady) {
       setError("The local Whisper model is not ready. Rebuild Voca with the offline model setup first.");
       return;
@@ -1235,7 +1342,7 @@ export default function App() {
               <div className="session-bottom">
                 {error && <div role="alert" className="simple-error">{error}</div>}
                 <div className="session-bottom-actions">
-                  <button type="button" className="secondary-pill" onClick={() => void startLiveTranscription()} disabled={!engineReady || isLiveStarting}>
+                  <button type="button" className="secondary-pill" onClick={() => void startLiveTranscription()} disabled={isLiveStarting}>
                     <AudioLines size={16} /> New live
                   </button>
                   <button type="button" className="secondary-pill" onClick={clearSession}>
