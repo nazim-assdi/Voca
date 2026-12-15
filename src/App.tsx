@@ -514,8 +514,13 @@ export default function App() {
     }
     liveAudioContextRef.current = null;
     setIsLiveTranscribing(false);
-    setPhase("Live transcription complete · saved locally");
-    setSavedStatus("Saving on this device…");
+    if (liveSegmentIdRef.current > 0) {
+      setPhase("Live transcription complete · saved locally");
+      setSavedStatus("Saving on this device…");
+    } else {
+      setPhase("No speech was detected");
+      setError("No speech was detected. Try speaking closer to the microphone.");
+    }
   }
 
   function processLivePending(forceFlush = false) {
@@ -1206,7 +1211,7 @@ export default function App() {
                     <i /><i /><i /><i /><i /><i /><i /><i /><i />
                   </div>
                   <h2>{isLiveStarting ? "Connecting…" : isLiveTranscribing ? "Transcribe Live" : "No speech yet"}</h2>
-                  <p>{isLiveTranscribing ? "Speak clearly. Your words will appear here." : "Start a live session to begin."}</p>
+                  <p>{isLiveTranscribing ? "Speak clearly. Your words will appear here." : phase === "No speech was detected" ? "No speech was detected. Try again in a quieter place." : "Start a live session to begin."}</p>
                 </div>
               )}
             </div>
