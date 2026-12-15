@@ -90,7 +90,11 @@ async function getEngine(): Promise<WhisperEngine> {
           });
         }) as unknown
       } as unknown as Record<string, unknown>
-    );
+    ).catch((reason) => {
+      // A temporary model-load or WebAssembly failure must not poison retries.
+      enginePromise = null;
+      throw reason;
+    });
   }
   return enginePromise;
 }
