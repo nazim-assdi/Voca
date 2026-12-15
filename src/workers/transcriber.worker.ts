@@ -14,6 +14,7 @@ type LiveInput = {
   language: string;
   windowStartSec: number;
   discardBeforeSec: number;
+  quality: "accurate" | "balanced";
 };
 
 type InputMessage = FileInput | LiveInput;
@@ -164,7 +165,8 @@ async function handleMessage(message: InputMessage): Promise<void> {
       chunk_length_s: 30,
       stride_length_s: 5,
       task: "transcribe",
-      max_new_tokens: isLive ? 128 : 256
+      max_new_tokens: isLive ? (message.quality === "accurate" ? 192 : 128) : 256,
+      num_beams: isLive ? (message.quality === "accurate" ? 2 : 1) : 1
     };
     if (message.language && message.language !== "auto") options.language = message.language;
 
