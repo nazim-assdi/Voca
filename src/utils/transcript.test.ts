@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { formatClock, resampleTo16k, resampleTo16kAsync } from "./audio";
 import { formatJson, formatSrt, formatTxt, formatVtt } from "./exports";
 import type { TranscriptSegment } from "../types";
-import { mapLiveWindowSegments, removeLiveTextOverlap, takeLiveWindow } from "./live";
+import { mapLiveWindowSegments, removeLiveTextOverlap, shouldWaitForLiveWindow, takeLiveWindow } from "./live";
 
 const sample: TranscriptSegment[] = [
   { id: 1, startSec: 0, endSec: 2.4, text: "Hello world." },
@@ -181,4 +181,12 @@ test("live overlap trimming does not remove repeated words from later segments i
   assert.equal(result.length, 2);
   assert.equal(result[0].text, "নতুন বিষয়");
   assert.equal(result[1].text, "নতুন বিষয় নতুন বিষয়");
+});
+
+
+test("live capture waits for a useful window but always flushes a short final phrase", () => {
+  assert.equal(shouldWaitForLiveWindow(4000, 16000, false), true);
+  assert.equal(shouldWaitForLiveWindow(4000, 16000, true), false);
+  assert.equal(shouldWaitForLiveWindow(16000, 16000, false), false);
+  assert.equal(shouldWaitForLiveWindow(0, 16000, true), false);
 });
