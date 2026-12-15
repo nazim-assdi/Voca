@@ -556,14 +556,25 @@ export default function App() {
 
     try {
       stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+        audio: {
+          channelCount: { ideal: 1 },
+          sampleRate: { ideal: 16000 },
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true
+        }
       });
       if (requestId !== micRequestRef.current) {
         stream.getTracks().forEach((track) => track.stop());
         return;
       }
 
-      audioContext = new AudioContext();
+      try {
+        audioContext = new AudioContext({ sampleRate: 16000 });
+      } catch {
+        // Some mobile WebViews do not expose a 16 kHz hardware context.
+        audioContext = new AudioContext();
+      }
       await audioContext.resume();
       if (requestId !== micRequestRef.current) {
         stream.getTracks().forEach((track) => track.stop());
