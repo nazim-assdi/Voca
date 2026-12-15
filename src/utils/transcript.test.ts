@@ -167,3 +167,18 @@ test("live rolling transcript can remove a repeated Arabic phrase at a chunk bou
   assert.equal(result.length, 1);
   assert.equal(result[0].text, "في فوكــا");
 });
+
+
+test("live overlap trimming does not remove repeated words from later segments in the same window", () => {
+  const previous: TranscriptSegment[] = [
+    { id: 1, startSec: 0, endSec: 5, text: "আমরা এখন কথা বলছি" }
+  ];
+  const incoming: TranscriptSegment[] = [
+    { id: 2, startSec: 5, endSec: 6, text: "এখন কথা বলছি নতুন বিষয়" },
+    { id: 3, startSec: 6, endSec: 8, text: "নতুন বিষয় নতুন বিষয়" }
+  ];
+  const result = removeLiveTextOverlap(previous, incoming);
+  assert.equal(result.length, 2);
+  assert.equal(result[0].text, "নতুন বিষয়");
+  assert.equal(result[1].text, "নতুন বিষয় নতুন বিষয়");
+});
