@@ -535,14 +535,13 @@ export default function App() {
     const sampleRate = liveSampleRateRef.current;
     const availableFrames = livePendingFramesRef.current;
     const shouldFlush = forceFlush || liveStopRequestedRef.current;
-    if (availableFrames < sampleRate * 0.8) {
-      if (shouldFlush) {
-        liveChunksRef.current = [];
-        livePendingFramesRef.current = 0;
-        finishLiveTranscription();
-      }
+    // During normal capture, wait for a useful speech window. On Stop,
+    // still transcribe every remaining sample, even a final short phrase.
+    if (availableFrames <= 0) {
+      if (shouldFlush) finishLiveTranscription();
       return;
     }
+    if (availableFrames < sampleRate * 0.8 && !shouldFlush) return;
 
     const overlapSeconds = liveQuality === "accurate" ? 1 : 0.75;
     let liveWindow: ReturnType<typeof takeLiveWindow> = null;
@@ -777,7 +776,7 @@ export default function App() {
     setScreen("live");
     setShowTranslationInfo(false);
     if (isNativeAndroid) {
-      setLiveQuality("accurate");
+      // Balanced windows keep live latency and memory use manageable on phones.
       setPhase("Android · local Whisper · preparing microphone");
     }
     micStartingRef.current = true;
