@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity, AudioLines, Check, CheckCircle2, ChevronDown, CloudOff, Copy,
-  Download, FileAudio, FileJson, FileText, FolderClock, HardDrive,
+  Download, FileAudio, FileJson, FileText, FolderClock,
   History, LoaderCircle, Mic, Moon, Search, ShieldCheck, Sparkles,
   Sun, Trash2, Upload, X
 } from "lucide-react";
