@@ -55,6 +55,33 @@ const LANGUAGES = [
   ["yiddish", "Yiddish"], ["yoruba", "Yoruba"]
 ] as const;
 
+const LANGUAGE_TAGS: Record<string, string> = {
+  afrikaans: "af", albanian: "sq", amharic: "am", arabic: "ar",
+  armenian: "hy", azerbaijani: "az", basque: "eu", belarusian: "be",
+  bengali: "bn", bosnian: "bs", bulgarian: "bg", catalan: "ca",
+  chinese: "zh", croatian: "hr", czech: "cs", danish: "da",
+  dutch: "nl", english: "en", estonian: "et", finnish: "fi",
+  french: "fr", galician: "gl", georgian: "ka", german: "de",
+  greek: "el", gujarati: "gu", hebrew: "he", hindi: "hi",
+  hungarian: "hu", icelandic: "is", indonesian: "id", italian: "it",
+  japanese: "ja", javanese: "jv", kannada: "kn", kazakh: "kk",
+  khmer: "km", korean: "ko", lao: "lo", latvian: "lv",
+  lithuanian: "lt", luxembourgish: "lb", macedonian: "mk", malay: "ms",
+  malayalam: "ml", marathi: "mr", mongolian: "mn", nepali: "ne",
+  norwegian: "no", persian: "fa", polish: "pl", portuguese: "pt",
+  punjabi: "pa", romanian: "ro", russian: "ru", serbian: "sr",
+  sindhi: "sd", sinhala: "si", slovak: "sk", slovenian: "sl",
+  somali: "so", spanish: "es", swahili: "sw", swedish: "sv",
+  tagalog: "tl", tajik: "tg", tamil: "ta", telugu: "te",
+  thai: "th", turkish: "tr", ukrainian: "uk", urdu: "ur",
+  uzbek: "uz", vietnamese: "vi", welsh: "cy", yiddish: "yi",
+  yoruba: "yo"
+};
+
+function getLanguageTag(language: string): string | undefined {
+  return LANGUAGE_TAGS[language];
+}
+
 function formatBytes(bytes: number): string {
   if (bytes < 1024 * 1024) return Math.max(1, Math.round(bytes / 1024)) + " KB";
   return (bytes / (1024 * 1024)).toFixed(1) + " MB";
@@ -1237,6 +1264,8 @@ export default function App() {
                           rows={Math.max(1, Math.min(4, Math.ceil(segment.text.length / 78)))}
                           value={segment.text}
                           onChange={(event) => updateSegment(index, event.target.value)}
+                          lang={getLanguageTag(language)}
+                          dir="auto"
                           spellCheck
                           className="transcript-edit"
                         />
