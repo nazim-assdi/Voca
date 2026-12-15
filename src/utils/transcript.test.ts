@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { formatClock, resampleTo16k, resampleTo16kAsync } from "./audio";
 import { formatJson, formatSrt, formatTxt, formatVtt } from "./exports";
 import type { TranscriptSegment } from "../types";
+import { mapLiveWindowSegments, takeLiveWindow } from "./live";
 
 const sample: TranscriptSegment[] = [
   { id: 1, startSec: 0, endSec: 2.4, text: "Hello world." },
@@ -98,4 +99,46 @@ test("async resampler yields progress and preserves the same output as sync conv
   assert.ok(Math.abs(output[output.length - 1] - expected[expected.length - 1]) < 0.00001);
   assert.equal(progress.at(-1), 100);
   assert.ok(progress.length >= 3);
+});
+
+
+test("live window copies only the inference window and preserves overlap without copying the backlog", () => {
+  const chunks = [
+    Float32Array.from([0, 1, 2]),
+    Float32Array.from([3, 4, 5, 6]),
+    Float32Array.from([7, 8, 9])
+  ];
+  const window = takeLiveWindow(chunks, 10, 1, 5, 1, false);
+  assert.ok(window);
+  assert.deepEqual(Array.from(window.audio), [0, 1, 2, 3, 4]);
+  assert.equal(window.consumedFrames, 4);
+  assert.equal(window.overlapFrames, 1);
+  assert.equal(window.remainingFrames, 6);
+  assert.deepEqual(Array.from(window.remainingChunks[0]), [4, 5, 6]);
+  assert.deepEqual(Array.from(window.remainingChunks[1]), [7, 8, 9]);
+});
+
+test("live final window flushes all remaining audio without retaining overlap", () => {
+  const window = takeLiveWindow([Float32Array.from([1, 2, 3])], 3, 1, 5, 1, true);
+  assert.ok(window);
+  assert.deepEqual(Array.from(window.audio), [1, 2, 3]);
+  assert.equal(window.consumedFrames, 3);
+  assert.equal(window.overlapFrames, 0);
+  assert.equal(window.remainingFrames, 0);
+  assert.equal(window.remainingChunks.length, 0);
+});
+
+test("live overlap mapping drops repeated-only segments but keeps boundary-crossing speech", () => {
+  const segments: TranscriptSegment[] = [
+    { id: 1, startSec: 0.1, endSec: 0.8, text: "Repeated words" },
+    { id: 2, startSec: 0.8, endSec: 1.7, text: "A sentence crossing the boundary" },
+    { id: 3, startSec: 1.7, endSec: 2.4, text: "New words" }
+  ];
+  const mapped = mapLiveWindowSegments(segments, 6.75, 1.25, 20);
+  assert.equal(mapped.length, 2);
+  assert.equal(mapped[0].id, 20);
+  assert.equal(mapped[0].startSec, 8);
+  assert.equal(mapped[0].endSec, 8.45);
+  assert.equal(mapped[1].text, "New words");
+  assert.equal(mapped[1].startSec, 8.45);
 });
