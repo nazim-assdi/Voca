@@ -165,6 +165,83 @@ function inspectAudioDuration(file: File): Promise<number> {
   });
 }
 
+function mediaErrorName(reason: unknown): string {
+  if (reason && typeof reason === "object" && "name" in reason) {
+    return String((reason as { name?: unknown }).name || "Error");
+  }
+  return "Error";
+}
+
+function mediaErrorMessage(reason: unknown): string {
+  const name = mediaErrorName(reason);
+  const message = reason instanceof Error ? reason.message : String(reason || "");
+  if (name === "NotAllowedError" || name === "SecurityError") {
+    return "Microphone permission was denied. Open Android Settings → Apps → Voca → Permissions → Microphone, allow it, then reopen Voca.";
+  }
+  if (name === "NotFoundError" || name === "DevicesNotFoundError") {
+    return "No microphone was found on this device.";
+  }
+  if (name === "NotReadableError" || name === "TrackStartError") {
+    return "The microphone is busy or unavailable. Close other apps using the microphone and try again.";
+  }
+  if (message.toLowerCase().includes("timed out")) {
+    return "The microphone permission request timed out. Check Voca's Microphone permission in Android Settings and try again.";
+  }
+  return message || "Microphone access failed.";
+}
+
+function getUserMediaWithTimeout(constraints: MediaStreamConstraints, timeoutMs = 20000): Promise<MediaStream> {
+  const request = navigator.mediaDevices.getUserMedia(constraints);
+  let didTimeout = false;
+  let timer: number | undefined;
+  const timeout = new Promise<MediaStream>((_resolve, reject) => {
+    timer = window.setTimeout(() => {
+      didTimeout = true;
+      reject(new Error("Microphone permission request timed out."));
+    }, timeoutMs);
+  });
+
+  return Promise.race([request, timeout]).catch((reason) => {
+    if (didTimeout) {
+      // A WebView permission prompt can resolve after our UI timeout. Never leave
+      // that late microphone stream running in the background.
+      void request.then((lateStream) => {
+        lateStream.getTracks().forEach((track) => track.stop());
+      }).catch(() => undefined);
+    }
+    throw reason;
+  }).finally(() => {
+    if (timer !== undefined) window.clearTimeout(timer);
+  });
+}
+
+async function requestLiveMicrophone(): Promise<MediaStream> {
+  try {
+    return await getUserMediaWithTimeout({
+      audio: {
+        channelCount: { ideal: 1 },
+        sampleRate: { ideal: 16000 },
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true
+      }
+    });
+  } catch (reason) {
+    const name = mediaErrorName(reason);
+    // Some Android WebView audio devices reject individual constraints even
+    // though they can provide a normal microphone stream.
+    if (name !== "OverconstrainedError" && name !== "TypeError") {
+      throw new Error(mediaErrorMessage(reason));
+    }
+  }
+
+  try {
+    return await getUserMediaWithTimeout({ audio: true });
+  } catch (reason) {
+    throw new Error(mediaErrorMessage(reason));
+  }
+}
+
 export default function App() {
   const [screen, setScreen] = useState<AppScreen>("home");
   const [showTranslationInfo, setShowTranslationInfo] = useState(false);
@@ -185,6 +262,7 @@ export default function App() {
   const [recordSeconds, setRecordSeconds] = useState(0);
   const [isLiveTranscribing, setIsLiveTranscribing] = useState(false);
   const [isLiveStarting, setIsLiveStarting] = useState(false);
+  const [isLiveFinishing, setIsLiveFinishing] = useState(false);
   const [liveElapsed, setLiveElapsed] = useState(0);
   const [liveQuality, setLiveQuality] = useState<LiveQuality>("balanced");
   const [isWorking, setIsWorking] = useState(false);
@@ -230,6 +308,7 @@ export default function App() {
   const liveStopRequestedRef = useRef(false);
   const liveStartTimestampRef = useRef(0);
   const liveSegmentIdRef = useRef(0);
+  const liveCapturedFramesRef = useRef(0);
   const onlineRecognitionRef = useRef<any>(null);
   const onlineLiveRef = useRef(false);
 
@@ -517,6 +596,8 @@ export default function App() {
     }
     liveAudioContextRef.current = null;
     setIsLiveTranscribing(false);
+    setIsLiveStarting(false);
+    setIsLiveFinishing(false);
     if (liveSegmentIdRef.current > 0) {
       setPhase("Live transcription complete · saved locally");
       setSavedStatus("Saving on this device…");
@@ -599,21 +680,55 @@ export default function App() {
   }
 
   function stopLiveTranscription() {
+    if (liveStopRequestedRef.current) {
+      forceFinishLiveTranscription();
+      return;
+    }
     if (onlineLiveRef.current && onlineRecognitionRef.current) {
       liveActiveRef.current = false;
       liveStopRequestedRef.current = true;
+      setIsLiveFinishing(true);
       setPhase("Finishing online transcription…");
       try { onlineRecognitionRef.current.stop(); } catch { /* already stopped */ }
       return;
     }
-    if (!liveActiveRef.current || liveStopRequestedRef.current) return;
+    if (!liveActiveRef.current) return;
     liveActiveRef.current = false;
     liveStopRequestedRef.current = true;
+    setIsLiveFinishing(true);
     releaseLiveInput();
     if (liveTimerRef.current !== null) window.clearInterval(liveTimerRef.current);
     liveTimerRef.current = null;
     setPhase("Finishing the last words…");
     processLivePending(true);
+  }
+
+  // A second tap on End force-closes a stalled native/WebView inference while
+  // keeping every transcript segment already received from Whisper.
+  function forceFinishLiveTranscription() {
+    if (onlineRecognitionRef.current) {
+      try { onlineRecognitionRef.current.abort(); } catch { /* already stopped */ }
+      onlineRecognitionRef.current = null;
+    }
+    onlineLiveRef.current = false;
+    liveActiveRef.current = false;
+    liveStopRequestedRef.current = false;
+    liveInFlightRef.current = false;
+    liveChunksRef.current = [];
+    livePendingFramesRef.current = 0;
+    liveWorkerRef.current?.terminate();
+    liveWorkerRef.current = null;
+    releaseLiveInput();
+    if (liveTimerRef.current !== null) window.clearInterval(liveTimerRef.current);
+    liveTimerRef.current = null;
+    if (liveAudioContextRef.current && liveAudioContextRef.current.state !== "closed") {
+      void liveAudioContextRef.current.close().catch(() => undefined);
+    }
+    liveAudioContextRef.current = null;
+    setIsLiveStarting(false);
+    setIsLiveTranscribing(false);
+    setIsLiveFinishing(false);
+    setPhase("Live session stopped · partial transcript kept");
   }
 
   function discardActiveLiveTranscription() {
@@ -640,6 +755,7 @@ export default function App() {
     }
     liveAudioContextRef.current = null;
     setIsLiveTranscribing(false);
+    setIsLiveFinishing(false);
     setLiveElapsed(0);
   }
 
@@ -651,6 +767,7 @@ export default function App() {
       onlineRecognitionRef.current = null;
       setIsLiveStarting(false);
       setIsLiveTranscribing(false);
+      setIsLiveFinishing(false);
       setError(null);
       setPhase("Live start cancelled");
       setScreen("home");
@@ -660,6 +777,7 @@ export default function App() {
     micRequestRef.current += 1;
     micStartingRef.current = false;
     setIsLiveStarting(false);
+    setIsLiveFinishing(false);
     setError(null);
     setPhase("Live start cancelled");
     setScreen("home");
@@ -726,10 +844,12 @@ export default function App() {
         liveStopRequestedRef.current = false;
         setIsLiveStarting(false);
         setIsLiveTranscribing(false);
+        setIsLiveFinishing(false);
         setPhase(liveSegmentIdRef.current ? "Online transcription complete · saved locally" : "Online transcription ended");
         if (!liveSegmentIdRef.current) setError((current) => current || "No speech was recognized. Check your internet connection and microphone.");
       };
       setIsLiveStarting(true);
+      setIsLiveFinishing(false);
       setScreen("live");
       setError(null);
       setShowTranslationInfo(false);
@@ -758,27 +878,22 @@ export default function App() {
 
   async function startLiveTranscription() {
     if (liveActiveRef.current || liveStopRequestedRef.current || isWorking || isRecording || micStartingRef.current) return;
-    // Capacitor Android uses bundled local Whisper because browser SpeechRecognition
-    // support in Android WebView is inconsistent across devices.
-    const isNativeAndroid = Capacitor.isNativePlatform() && Capacitor.getPlatform() === "android";
-    if (!isNativeAndroid && startOnlineLiveTranscription()) return;
+    // Android WebViews and installed Android PWAs both use the bundled local
+    // Whisper engine; browser SpeechRecognition is not dependable there.
+    const isAndroidRuntime = /Android/i.test(navigator.userAgent) ||
+      (Capacitor.isNativePlatform() && Capacitor.getPlatform() === "android");
+    if (!isAndroidRuntime && startOnlineLiveTranscription()) return;
     if (onlineLiveRef.current) return;
-    if (!engineReady) {
-      setError("The local Whisper model is not ready. Rebuild Voca with the offline model setup first.");
-      return;
-    }
     if (!navigator.mediaDevices?.getUserMedia) {
-      setError("Live microphone access is unavailable here. Check microphone permission or use the audio file option.");
+      setError("Live microphone access is unavailable. Allow microphone access or use the audio file option.");
       return;
     }
 
     setError(null);
     setScreen("live");
     setShowTranslationInfo(false);
-    if (isNativeAndroid) {
-      // Balanced windows keep live latency and memory use manageable on phones.
-      setPhase("Android · local Whisper · preparing microphone");
-    }
+    setIsLiveFinishing(false);
+    setPhase(isAndroidRuntime ? "Android · local Whisper · preparing microphone" : "Preparing local Whisper microphone");
     micStartingRef.current = true;
     setIsLiveStarting(true);
     shouldAutoScrollLiveRef.current = true;
@@ -786,29 +901,34 @@ export default function App() {
     let stream: MediaStream | null = null;
     let audioContext: AudioContext | null = null;
     let worker: Worker | null = null;
+    let audioResumePromise: Promise<void> | null = null;
 
     try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          channelCount: { ideal: 1 },
-          sampleRate: { ideal: 16000 },
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true
-        }
-      });
-      if (requestId !== micRequestRef.current) {
-        stream.getTracks().forEach((track) => track.stop());
-        return;
-      }
-
+      // Create and resume AudioContext synchronously from the Live button tap.
+      // Creating it only after awaiting getUserMedia can lose Android's user
+      // activation and leave ScriptProcessor callbacks permanently suspended.
       try {
         audioContext = new AudioContext({ sampleRate: 16000 });
       } catch {
-        // Some mobile WebViews do not expose a 16 kHz hardware context.
         audioContext = new AudioContext();
       }
-      await audioContext.resume();
+      audioResumePromise = audioContext.resume().catch(() => undefined);
+
+      stream = await requestLiveMicrophone();
+      if (requestId !== micRequestRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        if (audioContext && audioContext.state !== "closed") await audioContext.close().catch(() => undefined);
+        return;
+      }
+      const audioTracks = stream.getAudioTracks();
+      if (!audioTracks.length) throw new Error("Android did not provide an audio microphone track.");
+      audioTracks.forEach((track) => { track.enabled = true; });
+
+      await audioResumePromise;
+      if (audioContext.state !== "running") await audioContext.resume();
+      if (audioContext.state !== "running") {
+        throw new Error("The audio engine stayed suspended. Tap Live again and allow microphone access.");
+      }
       if (requestId !== micRequestRef.current) {
         stream.getTracks().forEach((track) => track.stop());
         await audioContext.close().catch(() => undefined);
@@ -825,6 +945,7 @@ export default function App() {
       liveProcessedSecondsRef.current = 0;
       liveInFlightRef.current = false;
       liveSegmentIdRef.current = 0;
+      liveCapturedFramesRef.current = 0;
       liveStopRequestedRef.current = false;
       liveActiveRef.current = true;
       liveStartTimestampRef.current = Date.now();
@@ -839,8 +960,7 @@ export default function App() {
       setSearchQuery("");
       setLiveElapsed(0);
       setProgress(0);
-      setIsLiveTranscribing(true);
-      setPhase("Listening · speak naturally");
+      setPhase("Connecting microphone and local Whisper…");
       setSavedStatus("Live transcript autosaves on this device");
 
       worker.onmessage = (event: MessageEvent<LiveWorkerReply>) => {
@@ -900,6 +1020,7 @@ export default function App() {
         const input = event.inputBuffer.getChannelData(0);
         const copy = new Float32Array(input.length);
         copy.set(input);
+        liveCapturedFramesRef.current += input.length;
         liveChunksRef.current.push(copy);
         livePendingFramesRef.current += copy.length;
 
@@ -916,10 +1037,17 @@ export default function App() {
       source.connect(processor);
       processor.connect(mute);
       mute.connect(audioContext.destination);
+      setIsLiveTranscribing(true);
+      setPhase("Listening · speak naturally");
 
       liveTimerRef.current = window.setInterval(() => {
         const elapsed = Math.floor((Date.now() - liveStartTimestampRef.current) / 1000);
         setLiveElapsed(elapsed);
+        if (liveCapturedFramesRef.current === 0 && elapsed >= 8 && liveActiveRef.current) {
+          setError("Microphone opened but Android is sending no audio. Allow Voca → Permissions → Microphone, close other microphone apps, and try again.");
+          discardActiveLiveTranscription();
+          return;
+        }
         if (elapsed >= MAX_RECORDING_SECONDS && liveActiveRef.current) {
           setError("The 20-minute live transcription limit was reached.");
           stopLiveTranscription();
@@ -1261,7 +1389,7 @@ export default function App() {
                 type="button"
                 className="home-action home-action-live"
                 onClick={() => void startLiveTranscription()}
-                disabled={engineChecking || !engineReady || isLiveStarting || isWorking}
+                disabled={isLiveStarting || isWorking}
               >
                 <span className="home-action-orb"><AudioLines size={28} /></span>
                 <span className="home-action-label">Live</span>
@@ -1342,20 +1470,19 @@ export default function App() {
               )}
             </div>
 
-            {isLiveTranscribing || isLiveStarting ? (
+            {isLiveTranscribing || isLiveStarting || isLiveFinishing ? (
               <div className="call-controls">
-                <div className="call-control-caption">{isLiveStarting ? "CONNECTING" : "LIVE SESSION"}</div>
+                <div className="call-control-caption">{isLiveStarting ? "CONNECTING" : isLiveFinishing ? "FINALIZING" : "LIVE SESSION"}</div>
                 <button
                   type="button"
                   className="call-end-button"
-                  onClick={isLiveStarting ? cancelLiveStart : stopLiveTranscription}
-                  disabled={!isLiveStarting && !isLiveTranscribing}
-                  aria-label="End live transcription"
-                  title="End live transcription"
+                  onClick={isLiveStarting ? cancelLiveStart : isLiveFinishing ? forceFinishLiveTranscription : stopLiveTranscription}
+                  aria-label={isLiveStarting ? "Cancel live start" : isLiveFinishing ? "Force finish and keep partial transcript" : "End live transcription"}
+                  title={isLiveStarting ? "Cancel live start" : isLiveFinishing ? "Tap again to force stop and keep the partial transcript" : "End live transcription"}
                 >
                   <PhoneOff size={25} />
                 </button>
-                <span className="call-end-label">End</span>
+                <span className="call-end-label">{isLiveStarting ? "Cancel" : isLiveFinishing ? "Tap again to force finish" : "End"}</span>
               </div>
             ) : (
               <div className="session-bottom">
@@ -1413,7 +1540,7 @@ export default function App() {
                 <select id="file-language" value={language} onChange={(event) => setLanguage(event.target.value)} disabled={isWorking}>
                   {LANGUAGES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                 </select>
-                <button type="button" className="file-transcribe-button" onClick={() => void transcribe()} disabled={isWorking || !engineReady}>
+                <button type="button" className="file-transcribe-button" onClick={() => void transcribe()} disabled={isWorking}>
                   {isWorking ? <><LoaderCircle size={17} className="animate-spin" /> Transcribing…</> : <><AudioLines size={17} /> Transcribe file</>}
                 </button>
                 {isWorking && (

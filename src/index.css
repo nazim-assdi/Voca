@@ -1092,7 +1092,7 @@ body,
   width:min(520px,100%); margin-top:58px;
 }
 .home-action {
-  display:flex; flex-direction:column; align-items:center; gap:13px;
+  display:flex; pointer-events:auto; touch-action:manipulation; -webkit-tap-highlight-color:transparent; flex-direction:column; align-items:center; gap:13px;
   border:0; background:transparent; color:#bac7d4; cursor:pointer;
   transition:transform .18s ease, color .18s ease;
 }
@@ -1194,6 +1194,7 @@ button.simple-timestamp:disabled { cursor:default; opacity:.65; }
   box-shadow:0 0 0 9px rgba(239,68,68,.09),0 12px 30px rgba(220,38,38,.23);
   cursor:pointer; transition:transform .16s ease,filter .16s ease;
 }
+.call-end-button { position:relative; z-index:10; pointer-events:auto; touch-action:manipulation; -webkit-tap-highlight-color:transparent; user-select:none; }
 .call-end-button:hover:not(:disabled),.record-start-button:hover { transform:scale(1.06); filter:brightness(1.06); }
 .call-end-button:disabled { opacity:.45; cursor:not-allowed; }
 .call-end-label { color:#98a7b8; font-size:10px; font-weight:600; }
