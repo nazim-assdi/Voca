@@ -129,41 +129,34 @@ export function removeLiveTextOverlap(
   previous: TranscriptSegment[],
   incoming: TranscriptSegment[]
 ): TranscriptSegment[] {
-  let previousTokens = tokenizeSpeech(previous.slice(-8).map((item) => item.text).join(" "));
-  const result: TranscriptSegment[] = [];
+  if (!incoming.length) return [];
+  const previousTokens = tokenizeSpeech(previous.slice(-8).map((item) => item.text).join(" "));
+  const segment = incoming[0];
+  const tokens = tokenizeSpeech(segment.text);
+  let overlap = 0;
+  const maxOverlap = Math.min(20, previousTokens.length, tokens.length);
 
-  for (const segment of incoming) {
-    const tokens = tokenizeSpeech(segment.text);
-    let overlap = 0;
-    const maxOverlap = Math.min(20, previousTokens.length, tokens.length);
-
-    for (let count = maxOverlap; count > 0; count--) {
-      let matches = true;
-      for (let index = 0; index < count; index++) {
-        if (previousTokens[previousTokens.length - count + index].value !== tokens[index].value) {
-          matches = false;
-          break;
-        }
-      }
-      if (matches) {
-        overlap = count;
+  for (let count = maxOverlap; count > 0; count--) {
+    let matches = true;
+    for (let index = 0; index < count; index++) {
+      if (previousTokens[previousTokens.length - count + index].value !== tokens[index].value) {
+        matches = false;
         break;
       }
     }
-
-    let text = segment.text;
-    if (overlap > 0) {
-      text = text.slice(tokens[overlap - 1].end).replace(/^[\\s,;:!?،؛।.…—–-]+/u, "");
-    }
-
-    if (text.trim()) {
-      result.push({ ...segment, text });
-      previousTokens = [
-        ...previousTokens,
-        ...tokenizeSpeech(text)
-      ].slice(-60);
+    if (matches) {
+      overlap = count;
+      break;
     }
   }
 
+  let firstText = segment.text;
+  if (overlap > 0) {
+    firstText = firstText.slice(tokens[overlap - 1].end).replace(/^[\\s,;:!?،؛।.…—–-]+/u, "");
+  }
+
+  const result = firstText.trim()
+    ? [{ ...segment, text: firstText }, ...incoming.slice(1)]
+    : incoming.slice(1);
   return result;
 }
