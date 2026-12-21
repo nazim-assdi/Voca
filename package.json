@@ -1,7 +1,7 @@
 {
   "name": "voca-live-transcriber",
   "productName": "Voca",
-  "version": "1.8.1",
+  "version": "1.9.0",
   "private": true,
   "type": "module",
   "main": "electron/main.cjs",
@@ -11,15 +11,12 @@
     "test": "tsx --test src/utils/transcript.test.ts",
     "build": "npm run typecheck && npm test && vite build",
     "build:windows": "npm run build && node scripts/generate-windows-icon.mjs && electron-builder --win nsis --x64 --publish never",
-    "build:android": "npm run patch:speech && npm run build && cap sync android",
+    "build:android": "npm run build && cap sync android",
     "preview": "vite preview --host 127.0.0.1",
     "start": "node scripts/serve.mjs",
-    "electron": "electron .",
-    "patch:speech": "node scripts/patch-speech-plugin.mjs"
+    "electron": "electron ."
   },
-  "dependencies": {
-    "@capacitor-community/speech-recognition": "8.0.0"
-  },
+  "dependencies": {},
   "devDependencies": {
     "@capacitor/android": "8.7.1",
     "@capacitor/cli": "8.7.1",
