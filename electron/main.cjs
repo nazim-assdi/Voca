@@ -74,7 +74,7 @@ function startLocalServer() {
     response.setHeader("Referrer-Policy", "no-referrer");
     response.setHeader(
       "Content-Security-Policy",
-      "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self' blob:; media-src 'self' blob:; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'"
+      "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https: wss:; worker-src 'self' blob:; media-src 'self' blob:; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'"
     );
     response.setHeader("Cache-Control", extension === ".html" ? "no-cache" : "public, max-age=31536000, immutable");
 
@@ -110,7 +110,7 @@ async function createMainWindow(port) {
     minHeight: 560,
     show: false,
     backgroundColor: "#080d16",
-    title: "Voca — Offline Transcriber",
+    title: "Voca — Live Speech to Text",
     autoHideMenuBar: true,
     webPreferences: {
       nodeIntegration: false,

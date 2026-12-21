@@ -1,4 +1,4 @@
-name: Voca Desktop and Android Builds
+name: Voca Lite Builds
 
 on:
   push:
@@ -39,7 +39,7 @@ jobs:
           retention-days: 30
 
   android-apk:
-    name: Android offline APK
+    name: Android live speech APK
     runs-on: ubuntu-latest
     steps:
       - name: Checkout

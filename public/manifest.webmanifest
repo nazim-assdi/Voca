@@ -1,12 +1,12 @@
 {
-  "name": "Voca Offline Transcriber",
+  "name": "Voca Live Speech to Text",
   "short_name": "Voca",
-  "description": "Private offline speech transcription on your device.",
+  "description": "Lightweight live speech-to-text using your phone's speech service.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#080d16",
-  "theme_color": "#080d16",
+  "background_color": "#08111d",
+  "theme_color": "#08111d",
   "icons": [
     {
       "src": "/voca-icon.svg",

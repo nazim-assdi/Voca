@@ -57,8 +57,8 @@ let gradle = await readFile(gradlePath, "utf8");
 if (!/versionCode\s+\d+/.test(gradle) || !/versionName\s+["'][^"']+["']/.test(gradle)) {
   throw new Error("Could not locate Android versionCode/versionName in app/build.gradle.");
 }
-gradle = gradle.replace(/versionCode\s+\d+/, "versionCode 8");
-gradle = gradle.replace(/versionName\s+["'][^"']+["']/, 'versionName "1.7.1"');
+gradle = gradle.replace(/versionCode\s+\d+/, "versionCode 9");
+gradle = gradle.replace(/versionName\s+["'][^"']+["']/, 'versionName "1.8.0"');
 await writeFile(gradlePath, gradle, "utf8");
 
 await mkdir(path.join(resources, "mipmap-anydpi-v26"), { recursive: true });
