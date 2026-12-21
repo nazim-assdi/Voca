@@ -70,9 +70,6 @@ jobs:
       - name: Install dependencies
         run: npm install --no-audit --no-fund
 
-      - name: Patch Android speech-service callbacks
-        run: npm run patch:speech
-
       - name: Build and test Voca
         run: npm run build
 
