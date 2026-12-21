@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { Capacitor } from "@capacitor/core";
 import { SpeechRecognition } from "@capacitor-community/speech-recognition";
-import { ArrowLeft, Check, Clock3, Copy, Download, History, Mic, Moon, PhoneOff, Plus, Sun, Trash2 } from "lucide-react";
+import { ArrowLeft, Check, Clock3, Copy, Download, ExternalLink, History, Mic, Moon, PhoneOff, Plus, Sun, Trash2 } from "lucide-react";
 import type { SavedSession } from "./types";
 import { deleteSavedSession, listSavedSessions, saveSession } from "./utils/storage";
 
 type View = "home" | "live" | "history";
+const isElectronApp = typeof navigator !== "undefined" && /Electron/i.test(navigator.userAgent);
 type ListenerHandle = { remove: () => Promise<void> };
 const LANGUAGES = [
   { value: "bn-BD", label: "বাংলা" },
@@ -558,10 +559,21 @@ export default function App() {
                 {LANGUAGES.map((item) => <option value={item.value} key={item.value}>{item.label}</option>)}
               </select>
             </label>
-            <button className="start-button" type="button" onClick={() => void startLive()} disabled={isStarting}>
-              <Mic size={22} /><span>কথা বলা শুরু করুন</span>
-            </button>
-            <p className="privacy-note">কোনো API Key বা subscription লাগে না। ফোন/Browser-এর speech service ব্যবহার করে; Internet লাগতে পারে।</p>
+            {isElectronApp ? (
+              <>
+                <button className="start-button" type="button" onClick={() => window.open(window.location.href, "_blank")}>
+                  <ExternalLink size={20} /><span>Chrome / Edge-এ খুলুন</span>
+                </button>
+                <p className="privacy-note">Windows EXE থেকে free live dictation চালাতে Chrome বা Edge browser-এ খুলুন। Browser খোলা রাখার সময় এই Voca window-টি চালু রাখুন।</p>
+              </>
+            ) : (
+              <>
+                <button className="start-button" type="button" onClick={() => void startLive()} disabled={isStarting}>
+                  <Mic size={22} /><span>কথা বলা শুরু করুন</span>
+                </button>
+                <p className="privacy-note">কোনো API Key বা subscription লাগে না। ফোন/Browser-এর speech service ব্যবহার করে; Internet লাগতে পারে।</p>
+              </>
+            )}
             {error && <div className="error-message" role="alert">{error}</div>}
           </section>
         )}
