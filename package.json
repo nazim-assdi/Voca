@@ -10,7 +10,7 @@
     "typecheck": "tsc --noEmit",
     "test": "tsx --test src/utils/transcript.test.ts",
     "build": "npm run typecheck && npm test && vite build",
-    "build:windows": "npm run build && electron-builder --win nsis --x64 --publish never",
+    "build:windows": "npm run build && node scripts/generate-windows-icon.mjs && electron-builder --win nsis --x64 --publish never",
     "build:android": "npm run build && cap sync android",
     "preview": "vite preview --host 127.0.0.1",
     "start": "node scripts/serve.mjs",
