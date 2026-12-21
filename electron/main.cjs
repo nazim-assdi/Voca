@@ -1,4 +1,4 @@
-const { app, BrowserWindow, session } = require("electron");
+const { app, BrowserWindow, session, shell } = require("electron");
 const http = require("node:http");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -122,7 +122,15 @@ async function createMainWindow(port) {
   });
 
   mainWindow.removeMenu();
-  mainWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    const localAppUrl = "http://127.0.0.1:" + port + "/";
+    if (url.startsWith(localAppUrl)) {
+      void shell.openExternal(url).catch((error) => {
+        console.error("Could not open Voca in the default browser:", error);
+      });
+    }
+    return { action: "deny" };
+  });
   mainWindow.webContents.on("will-navigate", (event, url) => {
     if (!url.startsWith("http://127.0.0.1:" + port + "/")) event.preventDefault();
   });
