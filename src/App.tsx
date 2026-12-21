@@ -64,6 +64,19 @@ function speechError(reason: unknown): string {
   return message || "Speech recognition শুরু করা যায়নি। আবার চেষ্টা করুন।";
 }
 
+function nativeSpeechErrorText(event: any): string | null {
+  const code = Number(event?.code);
+  if ([5, 6, 7].includes(code)) return null;
+  if ([1, 2].includes(code)) return "Speech service-এর network সংযোগ পাওয়া যাচ্ছে না। Internet চালু করে আবার চেষ্টা করুন।";
+  if (code === 3) return "মাইক্রোফোন থেকে audio পাওয়া যাচ্ছে না। Microphone permission এবং অন্য app মাইক্রোফোন ব্যবহার করছে কি না দেখুন।";
+  if (code === 4 || code === 11) return "ফোনের speech service সংযোগ বিচ্ছিন্ন হয়েছে। Google Speech Services/Google app update করে আবার চেষ্টা করুন।";
+  if (code === 8 || code === 10) return "Speech service ব্যস্ত। কয়েক সেকেন্ড পরে আবার চেষ্টা করুন।";
+  if (code === 9) return "Microphone permission দিন: Android Settings → Apps → Voca → Permissions → Microphone → Allow.";
+  if (code === 12) return "নির্বাচিত ভাষার speech pack ফোনে পাওয়া যাচ্ছে না। Google Speech Services-এ Bengali (Bangladesh) চালু করুন।";
+  if (code === 13) return "এই ফোনের speech service নির্বাচিত ভাষাটি সমর্থন করছে না। অন্য ভাষা নির্বাচন করুন।";
+  return String(event?.message || "Speech service-এ সমস্যা হয়েছে। আবার চেষ্টা করুন।");
+}
+
 export default function App() {
   const [view, setView] = useState<View>("home");
   const [theme, setTheme] = useState<"dark" | "light">(() => {
@@ -93,6 +106,7 @@ export default function App() {
   const committedRef = useRef("");
   const restartTimerRef = useRef<number | null>(null);
   const finishTimerRef = useRef<number | null>(null);
+  const nativeSpeechEndedRef = useRef(false);
   const listenersRef = useRef<ListenerHandle[]>([]);
   const browserRef = useRef<any>(null);
   const browserFinalRef = useRef("");
@@ -155,6 +169,7 @@ export default function App() {
     stopRequestedRef.current = false;
     partialRef.current = "";
     committedRef.current = "";
+    nativeSpeechEndedRef.current = false;
     browserFinalRef.current = "";
     startedAtRef.current = now;
     titleRef.current = "Voca · " + new Date(now).toLocaleString();
@@ -183,6 +198,17 @@ export default function App() {
     committedRef.current = appendText(committedRef.current, last);
     partialRef.current = "";
     setTranscript(committedRef.current);
+  }
+
+  function scheduleNativeRestart(delayMs: number): void {
+    if (restartTimerRef.current !== null) window.clearTimeout(restartTimerRef.current);
+    restartTimerRef.current = window.setTimeout(() => {
+      if (!activeRef.current || stopRequestedRef.current) return;
+      commitPartial();
+      nativeSpeechEndedRef.current = false;
+      setStatus("আবার শুনছি… কথা বলুন");
+      void startNativeRecognizer();
+    }, delayMs);
   }
 
   async function startNativeRecognizer(retry = 0): Promise<void> {
@@ -216,6 +242,7 @@ export default function App() {
     nativeRef.current = true;
     activeRef.current = true;
     stopRequestedRef.current = false;
+    nativeSpeechEndedRef.current = false;
     partialRef.current = "";
     committedRef.current = "";
 
@@ -232,24 +259,44 @@ export default function App() {
       partialRef.current = value;
       setTranscript(appendText(committedRef.current, value));
       setStatus("কথা শুনে লেখা হচ্ছে…");
+      if (nativeSpeechEndedRef.current && activeRef.current && !stopRequestedRef.current) {
+        scheduleNativeRestart(1100);
+      }
     });
     const stateListener = await SpeechRecognition.addListener("listeningState", (event) => {
       if (event.status === "started") {
+        if (!activeRef.current || stopRequestedRef.current) return;
+        nativeSpeechEndedRef.current = false;
         setIsListening(true);
         setStatus("শুনছি… কথা বলুন");
         return;
       }
       setIsListening(false);
       if (!activeRef.current || stopRequestedRef.current) return;
-      setStatus("কথা লিখে নিচ্ছি…");
-      if (restartTimerRef.current !== null) window.clearTimeout(restartTimerRef.current);
-      restartTimerRef.current = window.setTimeout(() => {
-        if (!activeRef.current || stopRequestedRef.current) return;
-        commitPartial();
-        void startNativeRecognizer();
-      }, 650);
+      nativeSpeechEndedRef.current = true;
+      setStatus("শেষ কথাগুলো লেখা হচ্ছে…");
+      scheduleNativeRestart(2500);
     });
-    listenersRef.current = [partialListener, stateListener];
+    const errorListener = await SpeechRecognition.addListener("speechError" as any, (event: any) => {
+      const message = nativeSpeechErrorText(event);
+      if (!message) {
+        setStatus("কথা পরিষ্কার হয়নি—আবার শুনছি…");
+        return;
+      }
+      activeRef.current = false;
+      stopRequestedRef.current = true;
+      nativeSpeechEndedRef.current = false;
+      if (restartTimerRef.current !== null) window.clearTimeout(restartTimerRef.current);
+      if (finishTimerRef.current !== null) window.clearTimeout(finishTimerRef.current);
+      setIsStarting(false);
+      setIsListening(false);
+      setIsFinishing(false);
+      setError(message);
+      setStatus("Speech service বন্ধ হয়েছে");
+      nativeRef.current = false;
+      void clearNativeListeners();
+    });
+    listenersRef.current = [partialListener, stateListener, errorListener];
     if (!activeRef.current) { await clearNativeListeners(); return; }
     await startNativeRecognizer();
   }
@@ -351,9 +398,10 @@ export default function App() {
         commitPartial();
         void clearNativeListeners();
         nativeRef.current = false;
+        nativeSpeechEndedRef.current = false;
         setIsFinishing(false);
         setStatus("সেশন শেষ");
-      }, 700);
+      }, 2200);
     } else if (browserRef.current) {
       try { browserRef.current.stop(); } catch { /* already stopped */ }
     } else setIsFinishing(false);
