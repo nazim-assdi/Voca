@@ -76,6 +76,9 @@ jobs:
       - name: Generate native Android project
         run: npx cap add android
 
+      - name: Patch Android free speech callbacks
+        run: npm run patch:speech
+
       - name: Configure microphone permission
         run: node scripts/prepare-android.mjs
 
