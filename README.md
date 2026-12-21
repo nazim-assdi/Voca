@@ -1,31 +1,28 @@
-# Voca — Live Speech to Text
+# Voca — Free Live Speech to Text
 
-Voca is a lightweight online live-dictation app for Android and Windows. Speak normally and watch provisional words appear while the server is processing the audio; finalized phrases are then committed to the transcript.
+Voca is a lightweight live-dictation app for Android and Windows. It does not require a Voca account, Deepgram key, paid transcription API, subscription, or Voca-operated recognition server.
 
-## First-time setup
+## How it works
 
-1. Create a Deepgram account at https://console.deepgram.com/.
-2. Open **API Keys** and create a key with Speech-to-Text usage permission.
-3. Paste the key into Voca and save it. The key is stored only in this device's local app storage and is not included in the source code or GitHub.
-4. Choose Bengali, English, Arabic, Hindi or Urdu and tap **কথা বলা শুরু করুন**.
+- **Android:** Uses the speech-recognition service already available on the phone through Android SpeechRecognizer. Voca requests partial recognition results and displays them while the service reports them. Final phrase results are committed before the next listening cycle starts.
+- **Windows/browser:** Uses the browser's built-in Web Speech Recognition interface with interim results enabled. Chrome/Edge support and their speech service availability vary by version and environment.
+- **No audio files are stored by Voca.** Transcript history is saved locally in IndexedDB.
 
-The service currently uses Deepgram Nova-3. Bengali is sent as `bn`, English as `en`, Arabic as `ar`, Hindi as `hi`, and Urdu as `ur`. Those language codes are in the Nova-3 language list.
+## Free does not mean offline
 
-## Live transcription flow
+Voca does not charge for transcription and does not need a paid API key. The device/browser speech provider may still send audio to its own online service, and Internet may be required. Language availability, partial-result timing, quality and privacy handling depend on the speech provider and device. Android explicitly allows speech services to ignore partial-result requests in some cases; therefore live partial text is not guaranteed on every phone.
 
-- Voca asks for microphone permission and captures a single-channel audio stream.
-- Audio is converted to 16 kHz, 16-bit PCM and sent continuously over one secure WebSocket connection.
-- Deepgram sends interim and final transcript events over the same connection. Voca replaces the interim preview as it changes and appends final phrases to the saved transcript.
-- Tapping **End** stops the microphone, sends a stream-close event, receives any final results, then closes the connection.
-- History is stored locally in the app's IndexedDB. Audio is not saved by Voca.
+For Android, install/update the phone's speech provider (commonly Google app / Speech Services by Google) and make sure Bengali is available. For Windows, try the latest Chrome or Edge if speech recognition is unavailable in the desktop shell.
 
-This replaces the previous device SpeechRecognizer / browser Web Speech path. There is no repeating start/stop timer around each sentence.
+## Languages
 
-## Account and privacy
+- Bengali (bn-BD)
+- English (en-US)
+- Arabic (ar-SA)
+- Hindi (hi-IN)
+- Urdu (ur-PK)
 
-Online transcription needs an internet connection and a Deepgram account/API key. Deepgram's current pricing page advertises free starting credit; continued usage is billed according to the provider's current rates. Check the provider dashboard before long sessions.
-
-The API key is stored in the app's local storage on this device. Do not share it, publish it, or paste it into GitHub. Microphone audio is sent directly to Deepgram for recognition; Voca does not operate its own transcription server. Review Deepgram's privacy and data-handling terms before sending sensitive recordings.
+The selected service must support the chosen locale.
 
 ## Build
 
@@ -41,10 +38,11 @@ Android:
 npm install
 npm run build
 npx cap add android
+npm run patch:speech
 node scripts/prepare-android.mjs
 npx cap sync android
 cd android
 ./gradlew assembleDebug
 ```
 
-Android requires `RECORD_AUDIO`, `MODIFY_AUDIO_SETTINGS`, and internet permission. The Windows desktop shell also grants microphone access to the local Voca application origin.
+Android requires microphone permission. Voca has no transcription subscription or API key. Review the device speech provider's privacy terms before dictating sensitive information.
