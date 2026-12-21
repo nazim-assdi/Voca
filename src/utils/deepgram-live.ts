@@ -98,6 +98,21 @@ export async function startDeepgramLive(options: StartOptions): Promise<Deepgram
     }
   };
 
+  const failSession = (message: string): void => {
+    if (stopped || stopping) return;
+    stopping = true;
+    stopped = true;
+    options.onError(message);
+    if (processor) processor.onaudioprocess = null;
+    stream?.getTracks().forEach((track) => track.stop());
+    try {
+      if (socket && socket.readyState < WebSocket.CLOSING) {
+        socket.close(1011, "Voca stream error");
+      }
+    } catch { /* socket already closed */ }
+    void cleanup(false);
+  };
+
   try {
     stream = await navigator.mediaDevices.getUserMedia({
       audio: {
@@ -191,24 +206,17 @@ export async function startDeepgramLive(options: StartOptions): Promise<Deepgram
 
       if (message.type === "Error" || message.type === "error") {
         const detail = String(message.description || message.message || message.err_msg || "Unknown service error");
-        options.onError("Deepgram error: " + detail);
-        stopping = true;
-        stopped = true;
-        stream?.getTracks().forEach((track) => track.stop());
-        try { socket?.close(1011, "Deepgram service error"); } catch { /* socket already closed */ }
-        void cleanup(false);
+        failSession("Deepgram error: " + detail);
       }
     };
 
     socket.onclose = (event) => {
       if (!stopped && !stopping) {
-        stopped = true;
-        options.onError(
+        failSession(
           event.reason
             ? "Deepgram connection বন্ধ হয়েছে: " + event.reason
             : "Deepgram connection বিচ্ছিন্ন হয়েছে। Internet পরীক্ষা করে আবার চেষ্টা করুন।"
         );
-        void cleanup(false);
       }
     };
 
@@ -219,7 +227,7 @@ export async function startDeepgramLive(options: StartOptions): Promise<Deepgram
       try {
         socket.send(encodePcm16(channel, audioContext?.sampleRate || TARGET_RATE));
       } catch {
-        options.onError("Audio stream পাঠানো যাচ্ছে না। Internet সংযোগ পরীক্ষা করুন।");
+        failSession("Audio stream পাঠানো যাচ্ছে না। Internet সংযোগ পরীক্ষা করুন।");
       }
     };
 
