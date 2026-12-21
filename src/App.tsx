@@ -174,6 +174,10 @@ export default function App() {
   function resetSession(): void {
     const now = Date.now();
     activeRef.current = false;
+    if (nativeRef.current) {
+      try { void SpeechRecognition.stop(); } catch { /* no active native session */ }
+    }
+    nativeRef.current = false;
     stopRequestedRef.current = false;
     if (restartTimerRef.current !== null) window.clearTimeout(restartTimerRef.current);
     if (browserRestartTimerRef.current !== null) window.clearTimeout(browserRestartTimerRef.current);
@@ -244,6 +248,9 @@ export default function App() {
         setIsStarting(false);
         setIsListening(false);
         setIsFinishing(false);
+        nativeRef.current = false;
+        try { void SpeechRecognition.stop(); } catch { /* no active native session */ }
+        void clearNativeListeners();
         setError(reason instanceof Error ? reason.message : "Speech recognition চালু করা যায়নি।");
         setStatus("আবার শুরু করতে পারেন");
       }
@@ -265,7 +272,6 @@ export default function App() {
       if (!activeRef.current) return;
       const value = String(event.matches?.[0] || "").trim();
       if (!value) return;
-      nativeRetryRef.current = 0;
       partialRef.current = value;
       setTranscript(appendText(committedRef.current, value));
       setStatus("কথা শুনে লেখা হচ্ছে…");
@@ -274,6 +280,7 @@ export default function App() {
     const finalResult = await SpeechRecognition.addListener("finalResults" as any, (event: any) => {
       if (!activeRef.current) return;
       const value = String(event.matches?.[0] || "").trim();
+      nativeRetryRef.current = 0;
       if (value) committedRef.current = appendText(committedRef.current, value);
       partialRef.current = "";
       setTranscript(committedRef.current);
@@ -309,6 +316,9 @@ export default function App() {
       const tail = partialRef.current.trim();
       if (tail) commitPartial();
       activeRef.current = false;
+      nativeRef.current = false;
+      try { void SpeechRecognition.stop(); } catch { /* recognizer may already be stopped */ }
+      void clearNativeListeners();
       setIsStarting(false);
       setIsListening(false);
       setIsFinishing(false);
