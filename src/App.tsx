@@ -53,28 +53,6 @@ async function copyText(value: string): Promise<void> {
     area.remove();
   }
 }
-function speechError(reason: unknown): string {
-  const message = reason instanceof Error ? reason.message : String(reason ?? "");
-  const value = message.toLowerCase();
-  if (/permission|not-allowed|denied/.test(value)) return "Microphone permission দিন: Android Settings → Apps → Voca → Permissions → Microphone → Allow.";
-  if (/network|internet/.test(value)) return "ইন্টারনেট সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।";
-  if (/not available|unavailable|recognition/.test(value)) return "এই ফোনে speech recognition service নেই। Google app বা ফোনের speech service update করুন।";
-  return message || "Speech recognition শুরু করা যায়নি। আবার চেষ্টা করুন।";
-}
-
-function nativeSpeechErrorText(event: any): string | null {
-  const code = Number(event?.code);
-  if ([5, 6, 7].includes(code)) return null;
-  if ([1, 2].includes(code)) return "Speech service-এর network সংযোগ পাওয়া যাচ্ছে না। Internet চালু করে আবার চেষ্টা করুন।";
-  if (code === 3) return "মাইক্রোফোন থেকে audio পাওয়া যাচ্ছে না। Microphone permission এবং অন্য app মাইক্রোফোন ব্যবহার করছে কি না দেখুন।";
-  if (code === 4 || code === 11) return "ফোনের speech service সংযোগ বিচ্ছিন্ন হয়েছে। Google Speech Services/Google app update করে আবার চেষ্টা করুন।";
-  if (code === 8 || code === 10) return "Speech service ব্যস্ত। কয়েক সেকেন্ড পরে আবার চেষ্টা করুন।";
-  if (code === 9) return "Microphone permission দিন: Android Settings → Apps → Voca → Permissions → Microphone → Allow.";
-  if (code === 12) return "নির্বাচিত ভাষার speech pack ফোনে পাওয়া যাচ্ছে না। Google Speech Services-এ Bengali (Bangladesh) চালু করুন।";
-  if (code === 13) return "এই ফোনের speech service নির্বাচিত ভাষাটি সমর্থন করছে না। অন্য ভাষা নির্বাচন করুন।";
-  return String(event?.message || "Speech service-এ সমস্যা হয়েছে। আবার চেষ্টা করুন।");
-}
-
 export default function App() {
   const [view, setView] = useState<View>("home");
   const [theme, setTheme] = useState<"dark" | "light">(() => {
@@ -242,6 +220,12 @@ export default function App() {
         },
         onError: (message) => {
           if (!activeRef.current || stopRequestedRef.current) return;
+          const tail = partialRef.current.trim();
+          if (tail) {
+            committedRef.current = appendText(committedRef.current, tail);
+            partialRef.current = "";
+            setTranscript(committedRef.current);
+          }
           activeRef.current = false;
           liveSessionRef.current = null;
           setIsStarting(false);
