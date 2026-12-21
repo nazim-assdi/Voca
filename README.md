@@ -5,7 +5,7 @@ Voca is a lightweight live-dictation app for Android and Windows. It does not re
 ## How it works
 
 - **Android:** Uses the speech-recognition service already available on the phone through Android SpeechRecognizer. Voca requests partial recognition results and displays them while the service reports them. Final phrase results are committed before the next listening cycle starts.
-- **Windows/browser:** Uses the browser's built-in Web Speech Recognition interface with interim results enabled. Chrome/Edge support and their speech service availability vary by version and environment.
+- **Windows EXE:** Opens the same local Voca screen in the default browser. Use the latest Chrome or Edge for its built-in Web Speech Recognition; keep the small Voca launcher window open while dictating. Web Speech support varies by browser/version.
 - **No audio files are stored by Voca.** Transcript history is saved locally in IndexedDB.
 
 ## Free does not mean offline
