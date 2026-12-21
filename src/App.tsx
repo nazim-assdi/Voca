@@ -311,7 +311,7 @@ export default function App() {
       await copyText(transcript);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1600);
-    } catch (reason) { setError(speechError(reason)); }
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "Copy করা যায়নি।"); }
   }
 
   function openSession(session: SavedSession): void {
