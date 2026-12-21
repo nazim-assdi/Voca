@@ -72,6 +72,7 @@ export async function startDeepgramLive(options: StartOptions): Promise<Deepgram
   let silentGain: GainNode | null = null;
   let socket: WebSocket | null = null;
   let keepAliveTimer = 0;
+  let stopping = false;
   let stopped = false;
   let cleaned = false;
 
@@ -191,11 +192,17 @@ export async function startDeepgramLive(options: StartOptions): Promise<Deepgram
       if (message.type === "Error" || message.type === "error") {
         const detail = String(message.description || message.message || message.err_msg || "Unknown service error");
         options.onError("Deepgram error: " + detail);
+        stopping = true;
+        stopped = true;
+        stream?.getTracks().forEach((track) => track.stop());
+        try { socket?.close(1011, "Deepgram service error"); } catch { /* socket already closed */ }
+        void cleanup(false);
       }
     };
 
     socket.onclose = (event) => {
-      if (!stopped) {
+      if (!stopped && !stopping) {
+        stopped = true;
         options.onError(
           event.reason
             ? "Deepgram connection বন্ধ হয়েছে: " + event.reason
@@ -221,7 +228,7 @@ export async function startDeepgramLive(options: StartOptions): Promise<Deepgram
     silentGain.connect(audioContext.destination);
 
     keepAliveTimer = window.setInterval(() => {
-      if (socket?.readyState === WebSocket.OPEN && !stopped) {
+      if (socket?.readyState === WebSocket.OPEN && !stopped && !stopping) {
         try { socket.send(JSON.stringify({ type: "KeepAlive" })); }
         catch { /* connection is already closing */ }
       }
@@ -229,8 +236,8 @@ export async function startDeepgramLive(options: StartOptions): Promise<Deepgram
 
     return {
       stop: async () => {
-        if (stopped) return;
-        stopped = true;
+        if (stopped || stopping) return;
+        stopping = true;
 
         if (processor) processor.onaudioprocess = null;
         stream?.getTracks().forEach((track) => track.stop());
@@ -253,6 +260,7 @@ export async function startDeepgramLive(options: StartOptions): Promise<Deepgram
           new Promise<void>((resolve) => window.setTimeout(resolve, 1400))
         ]);
 
+        stopped = true;
         await cleanup(true);
       }
     };
