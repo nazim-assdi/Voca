@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
+import { Capacitor } from "@capacitor/core";
+import { SpeechRecognition } from "@capacitor-community/speech-recognition";
 import { ArrowLeft, Check, Clock3, Copy, Download, History, Mic, Moon, PhoneOff, Plus, Sun, Trash2 } from "lucide-react";
 import type { SavedSession } from "./types";
-import { startDeepgramLive, type DeepgramLiveSession } from "./utils/deepgram-live";
 import { deleteSavedSession, listSavedSessions, saveSession } from "./utils/storage";
 
 type View = "home" | "live" | "history";
+type ListenerHandle = { remove: () => Promise<void> };
 const LANGUAGES = [
   { value: "bn-BD", label: "বাংলা" },
   { value: "en-US", label: "English" },
@@ -53,6 +55,25 @@ async function copyText(value: string): Promise<void> {
     area.remove();
   }
 }
+function browserRecognitionError(code: string): string {
+  if (code === "not-allowed" || code === "service-not-allowed") {
+    return "Microphone permission দিন এবং browser-এর microphone access চালু করুন।";
+  }
+  if (code === "network") return "Browser speech service-এর Internet সংযোগ পাওয়া যাচ্ছে না।";
+  if (code === "audio-capture") return "Microphone পাওয়া যাচ্ছে না বা অন্য app ব্যবহার করছে।";
+  if (code === "language-not-supported") return "এই browser speech service নির্বাচিত ভাষা সমর্থন করছে না।";
+  return "Browser speech recognition error: " + code;
+}
+function nativeRecognitionError(event: any): string {
+  const code = Number(event?.code);
+  if (code === 1 || code === 2 || code === 4 || code === 11) return "ফোনের speech service-এর Internet/server সংযোগে সমস্যা হয়েছে।";
+  if (code === 3) return "Microphone থেকে audio পাওয়া যাচ্ছে না।";
+  if (code === 9) return "Microphone permission দিন: Android Settings → Apps → Voca → Permissions → Microphone.";
+  if (code === 12 || code === 13) return "ফোনের speech service-এ নির্বাচিত ভাষাটি পাওয়া যাচ্ছে না। Google Speech Services/Google app-এ ভাষাটি চালু বা update করুন।";
+  if (code === 10) return "Speech service-এর অনুরোধের সীমা অতিক্রম হয়েছে। একটু পরে আবার চেষ্টা করুন।";
+  return String(event?.message || "ফোনের speech service-এ সমস্যা হয়েছে।");
+}
+
 export default function App() {
   const [view, setView] = useState<View>("home");
   const [theme, setTheme] = useState<"dark" | "light">(() => {
@@ -60,16 +81,6 @@ export default function App() {
     catch { return "dark"; }
   });
   const [language, setLanguage] = useState("bn-BD");
-  const [apiKey, setApiKey] = useState(() => {
-    try { return localStorage.getItem("voca_deepgram_api_key") || ""; }
-    catch { return ""; }
-  });
-  const [keyDraft, setKeyDraft] = useState("");
-  const [editingKey, setEditingKey] = useState(() => {
-    try { return !localStorage.getItem("voca_deepgram_api_key"); }
-    catch { return true; }
-  });
-  const [keyStatus, setKeyStatus] = useState("");
   const [transcript, setTranscript] = useState("");
   const [isStarting, setIsStarting] = useState(false);
   const [isListening, setIsListening] = useState(false);
@@ -85,16 +96,26 @@ export default function App() {
 
   const transcriptRef = useRef<HTMLDivElement>(null);
   const activeRef = useRef(false);
+  const nativeRef = useRef(false);
+  const nativeStartingRef = useRef(false);
   const stopRequestedRef = useRef(false);
   const partialRef = useRef("");
   const committedRef = useRef("");
-  const liveSessionRef = useRef<DeepgramLiveSession | null>(null);
+  const restartTimerRef = useRef<number | null>(null);
+  const listenersRef = useRef<ListenerHandle[]>([]);
+  const browserRef = useRef<any>(null);
+  const browserRestartTimerRef = useRef<number | null>(null);
+  const browserFinalRef = useRef("");
+  const nativeRetryRef = useRef(0);
   const startedAtRef = useRef(0);
   const titleRef = useRef("Voca transcript");
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", theme === "dark");
-    try { localStorage.setItem("voca_theme", theme); } catch { /* optional */ }
+    try {
+      localStorage.setItem("voca_theme", theme);
+      localStorage.removeItem("voca_deepgram_api_key");
+    } catch { /* optional */ }
   }, [theme]);
 
   useEffect(() => {
@@ -119,7 +140,13 @@ export default function App() {
         language,
         createdAt: sessionCreatedAt || now,
         updatedAt: now,
-        segments: [{ id: 1, startSec: 0, endSec: Math.max(.5, (Date.now() - startedAtRef.current) / 1000), text: transcript.trim(), estimated: true }]
+        segments: [{
+          id: 1,
+          startSec: 0,
+          endSec: Math.max(.5, (Date.now() - startedAtRef.current) / 1000),
+          text: transcript.trim(),
+          estimated: true
+        }]
       };
       try {
         await saveSession(session);
@@ -133,20 +160,27 @@ export default function App() {
   useEffect(() => () => {
     activeRef.current = false;
     stopRequestedRef.current = true;
-    const session = liveSessionRef.current;
-    liveSessionRef.current = null;
-    if (session) void session.stop();
+    if (restartTimerRef.current !== null) window.clearTimeout(restartTimerRef.current);
+    if (browserRestartTimerRef.current !== null) window.clearTimeout(browserRestartTimerRef.current);
+    if (browserRef.current) {
+      try { browserRef.current.abort(); } catch { /* already stopped */ }
+    }
+    if (nativeRef.current) {
+      try { void SpeechRecognition.stop(); } catch { /* app is closing */ }
+    }
+    listenersRef.current.forEach((handle) => { void handle.remove(); });
   }, []);
 
   function resetSession(): void {
     const now = Date.now();
     activeRef.current = false;
     stopRequestedRef.current = false;
-    const oldSession = liveSessionRef.current;
-    liveSessionRef.current = null;
-    if (oldSession) void oldSession.stop();
+    if (restartTimerRef.current !== null) window.clearTimeout(restartTimerRef.current);
+    if (browserRestartTimerRef.current !== null) window.clearTimeout(browserRestartTimerRef.current);
     partialRef.current = "";
     committedRef.current = "";
+    browserFinalRef.current = "";
+    nativeRetryRef.current = 0;
     startedAtRef.current = now;
     titleRef.current = "Voca · " + new Date(now).toLocaleString();
     setSessionId(newId());
@@ -162,116 +196,240 @@ export default function App() {
     setSavedStatus("এই ডিভাইসে সেভ হবে");
   }
 
-  function saveApiKey(): void {
-    const value = keyDraft.trim();
-    if (value.length < 10) {
-      setKeyStatus("সঠিক Deepgram API Key দিন।");
-      return;
-    }
-    try {
-      localStorage.setItem("voca_deepgram_api_key", value);
-      setApiKey(value);
-      setKeyDraft("");
-      setEditingKey(false);
-      setKeyStatus("API Key এই ডিভাইসে সংরক্ষিত হয়েছে।");
-      setError(null);
-    } catch {
-      setKeyStatus("এই ডিভাইসে API Key সংরক্ষণ করা যায়নি।");
-    }
+  async function clearNativeListeners(): Promise<void> {
+    const old = listenersRef.current;
+    listenersRef.current = [];
+    await Promise.all(old.map((handle) => handle.remove().catch(() => undefined)));
   }
 
-  function clearApiKey(): void {
-    try { localStorage.removeItem("voca_deepgram_api_key"); } catch { /* storage unavailable */ }
-    setApiKey("");
-    setKeyDraft("");
-    setEditingKey(true);
-    setKeyStatus("সংরক্ষিত API Key মুছে ফেলা হয়েছে।");
+  function commitPartial(): void {
+    const text = partialRef.current.trim();
+    if (!text) return;
+    committedRef.current = appendText(committedRef.current, text);
+    partialRef.current = "";
+    setTranscript(committedRef.current);
   }
 
-  async function startLive(): Promise<void> {
-    if (activeRef.current || isStarting || isFinishing) return;
-    if (!apiKey) {
-      setError("প্রথমে Deepgram API Key সংরক্ষণ করুন।");
-      setEditingKey(true);
-      setView("home");
-      return;
-    }
+  function scheduleNativeRestart(delayMs: number): void {
+    if (restartTimerRef.current !== null) window.clearTimeout(restartTimerRef.current);
+    restartTimerRef.current = window.setTimeout(() => {
+      restartTimerRef.current = null;
+      if (activeRef.current && !stopRequestedRef.current) void startNativeRecognizer();
+    }, delayMs);
+  }
 
-    resetSession();
-    setView("live");
-    setIsStarting(true);
-    setStatus("Online transcription service চালু হচ্ছে…");
-    activeRef.current = true;
-
+  async function startNativeRecognizer(retry = 0): Promise<void> {
+    if (!activeRef.current || stopRequestedRef.current || nativeStartingRef.current) return;
+    nativeStartingRef.current = true;
     try {
-      const session = await startDeepgramLive({
-        apiKey,
+      await SpeechRecognition.start({
         language,
-        onResult: (result) => {
-          if (!activeRef.current) return;
-          if (result.isFinal) {
-            committedRef.current = appendText(committedRef.current, result.text);
-            partialRef.current = "";
-          } else {
-            partialRef.current = result.text;
-          }
-          setTranscript(appendText(committedRef.current, partialRef.current));
-          setStatus("কথা শুনে লেখা হচ্ছে…");
-        },
-        onError: (message) => {
-          if (!activeRef.current || stopRequestedRef.current) return;
-          const tail = partialRef.current.trim();
-          if (tail) {
-            committedRef.current = appendText(committedRef.current, tail);
-            partialRef.current = "";
-            setTranscript(committedRef.current);
-          }
-          activeRef.current = false;
-          liveSessionRef.current = null;
-          setIsStarting(false);
-          setIsListening(false);
-          setIsFinishing(false);
-          setError(message);
-          setStatus("Online connection বন্ধ হয়েছে");
-        }
+        maxResults: 1,
+        partialResults: true,
+        popup: false
       });
+      if (activeRef.current && !stopRequestedRef.current) {
+        nativeRetryRef.current = 0;
+        setIsStarting(false);
+        setIsListening(true);
+        setStatus("ফোনের speech service শুনছে…");
+      }
+    } catch (reason) {
+      if (activeRef.current && !stopRequestedRef.current && retry < 2) {
+        scheduleNativeRestart(500 + retry * 350);
+        return;
+      }
+      if (activeRef.current) {
+        activeRef.current = false;
+        setIsStarting(false);
+        setIsListening(false);
+        setIsFinishing(false);
+        setError(reason instanceof Error ? reason.message : "Speech recognition চালু করা যায়নি।");
+        setStatus("আবার শুরু করতে পারেন");
+      }
+    } finally {
+      nativeStartingRef.current = false;
+    }
+  }
 
-      liveSessionRef.current = session;
-      if (stopRequestedRef.current) {
-        await session.stop();
-        liveSessionRef.current = null;
-        const tail = partialRef.current.trim();
-        if (tail) {
-          committedRef.current = appendText(committedRef.current, tail);
-          partialRef.current = "";
-          setTranscript(committedRef.current);
-        }
+  async function startNativeLive(): Promise<void> {
+    nativeRef.current = true;
+    const permission = await SpeechRecognition.requestPermissions();
+    if (!activeRef.current) return;
+    if (permission.speechRecognition !== "granted") throw new Error("Microphone permission দেওয়া হয়নি। Android Settings → Apps → Voca → Permissions → Microphone চালু করুন।");
+    const availability = await SpeechRecognition.available();
+    if (!activeRef.current) return;
+    if (!availability.available) throw new Error("এই ফোনে speech recognition service পাওয়া যায়নি। Google app বা Speech Services install/update করুন।");
+
+    const partial = await SpeechRecognition.addListener("partialResults", (event) => {
+      if (!activeRef.current) return;
+      const value = String(event.matches?.[0] || "").trim();
+      if (!value) return;
+      nativeRetryRef.current = 0;
+      partialRef.current = value;
+      setTranscript(appendText(committedRef.current, value));
+      setStatus("কথা শুনে লেখা হচ্ছে…");
+    });
+
+    const finalResult = await SpeechRecognition.addListener("finalResults" as any, (event: any) => {
+      if (!activeRef.current) return;
+      const value = String(event.matches?.[0] || "").trim();
+      if (value) committedRef.current = appendText(committedRef.current, value);
+      partialRef.current = "";
+      setTranscript(committedRef.current);
+      setStatus(stopRequestedRef.current ? "শেষ লেখা সংরক্ষণ করছি…" : "আবার শুনছি…");
+      if (activeRef.current && !stopRequestedRef.current) scheduleNativeRestart(350);
+    });
+
+    const state = await SpeechRecognition.addListener("listeningState", (event) => {
+      if (!activeRef.current) return;
+      if (event.status === "started") {
+        setIsStarting(false);
+        setIsListening(true);
+        setStatus("শুনছি… কথা বলুন");
+      } else {
+        // Android can report end-of-speech before its final result. Wait for finalResults.
+        setStatus("শেষ কথাগুলো সম্পূর্ণ করছি…");
+      }
+    });
+
+    const speechError = await SpeechRecognition.addListener("speechError" as any, (event: any) => {
+      if (!activeRef.current) return;
+      const code = Number(event?.code);
+      if (stopRequestedRef.current) return;
+
+      if ([5, 6, 7, 8].includes(code) && nativeRetryRef.current < 3) {
+        nativeRetryRef.current += 1;
+        if (partialRef.current.trim()) commitPartial();
+        setStatus("আবার শুনছি…");
+        scheduleNativeRestart(code === 8 ? 850 : 450);
+        return;
+      }
+
+      const tail = partialRef.current.trim();
+      if (tail) commitPartial();
+      activeRef.current = false;
+      setIsStarting(false);
+      setIsListening(false);
+      setIsFinishing(false);
+      setError(nativeRecognitionError(event));
+      setStatus("Speech service বন্ধ হয়েছে");
+    });
+
+    listenersRef.current = [partial, finalResult, state, speechError];
+    if (!activeRef.current) {
+      await clearNativeListeners();
+      return;
+    }
+    await startNativeRecognizer();
+  }
+
+  function startBrowserLive(): void {
+    const speechWindow = window as Window & {
+      SpeechRecognition?: new () => any;
+      webkitSpeechRecognition?: new () => any;
+    };
+    const Recognition = speechWindow.SpeechRecognition || speechWindow.webkitSpeechRecognition;
+    if (!Recognition) {
+      throw new Error("এই Windows browser/app-এ built-in speech recognition নেই। Chrome বা Edge-এর সর্বশেষ version ব্যবহার করে দেখুন।");
+    }
+
+    const recognition = new Recognition();
+    browserRef.current = recognition;
+    browserFinalRef.current = "";
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    recognition.maxAlternatives = 1;
+    recognition.lang = language;
+
+    recognition.onstart = () => {
+      if (!activeRef.current) return;
+      setIsStarting(false);
+      setIsListening(true);
+      setStatus("Browser speech service শুনছে…");
+    };
+
+    recognition.onresult = (event: any) => {
+      if (!activeRef.current) return;
+      let interim = "";
+      let finalText = browserFinalRef.current;
+      for (let index = event.resultIndex; index < event.results.length; index += 1) {
+        const result = event.results[index];
+        const value = String(result?.[0]?.transcript || "").trim();
+        if (!value) continue;
+        if (result.isFinal) finalText = appendText(finalText, value);
+        else interim = appendText(interim, value);
+      }
+      browserFinalRef.current = finalText;
+      committedRef.current = finalText;
+      partialRef.current = interim;
+      setTranscript(appendText(finalText, interim));
+      setStatus("কথা শুনে লেখা হচ্ছে…");
+    };
+
+    recognition.onerror = (event: any) => {
+      const code = String(event?.error || "");
+      if (code === "no-speech" || code === "aborted") return;
+      setError(browserRecognitionError(code));
+      if (code === "not-allowed" || code === "service-not-allowed" || code === "network" || code === "language-not-supported") {
+        activeRef.current = false;
+        setIsStarting(false);
+        setIsListening(false);
+        setStatus("Speech service বন্ধ হয়েছে");
+      }
+    };
+
+    recognition.onend = () => {
+      if (activeRef.current && !stopRequestedRef.current) {
+        setIsListening(true);
+        setStatus("আবার শুনছি…");
+        if (browserRestartTimerRef.current !== null) window.clearTimeout(browserRestartTimerRef.current);
+        browserRestartTimerRef.current = window.setTimeout(() => {
+          browserRestartTimerRef.current = null;
+          if (!activeRef.current || stopRequestedRef.current) return;
+          try { recognition.start(); }
+          catch {
+            setError("Browser speech service আবার চালু করা যায়নি। Chrome/Edge update করে দেখুন।");
+            activeRef.current = false;
+            setIsListening(false);
+          }
+        }, 350);
+      } else {
+        commitPartial();
         activeRef.current = false;
         setIsStarting(false);
         setIsListening(false);
         setIsFinishing(false);
         setStatus("সেশন শেষ");
-        setSavedStatus("সেভ হচ্ছে…");
-        return;
       }
+    };
 
-      if (!activeRef.current) {
-        await session.stop();
-        liveSessionRef.current = null;
-        return;
+    recognition.start();
+  }
+
+  async function startLive(): Promise<void> {
+    if (activeRef.current || isStarting || isFinishing) return;
+    resetSession();
+    setView("live");
+    setIsStarting(true);
+    setStatus("Free speech service চালু হচ্ছে…");
+    activeRef.current = true;
+    try {
+      if (Capacitor.isNativePlatform() && Capacitor.getPlatform() === "android") {
+        await startNativeLive();
+      } else {
+        nativeRef.current = false;
+        startBrowserLive();
       }
-
-      setIsStarting(false);
-      setIsListening(true);
-      setStatus("Live transcription চলছে…");
     } catch (reason) {
       activeRef.current = false;
-      liveSessionRef.current = null;
+      nativeRef.current = false;
       setIsStarting(false);
       setIsListening(false);
       setIsFinishing(false);
-      setError(reason instanceof Error ? reason.message : "Online transcription শুরু করা যায়নি।");
+      setError(reason instanceof Error ? reason.message : "Speech recognition শুরু করা যায়নি।");
       setStatus("আবার শুরু করতে পারেন");
+      await clearNativeListeners();
     }
   }
 
@@ -281,27 +439,34 @@ export default function App() {
     setIsStarting(false);
     setIsListening(false);
     setIsFinishing(true);
-    setStatus("শেষ কথাগুলো লেখা হচ্ছে…");
+    setStatus("শেষ কথাগুলো সম্পূর্ণ করছি…");
     setSavedStatus("সেভ হচ্ছে…");
 
-    const session = liveSessionRef.current;
-    liveSessionRef.current = null;
-    if (!session) return;
-
-    try {
-      await session.stop();
-    } catch {
-      setError("Transcription connection বন্ধ করতে সমস্যা হয়েছে।");
+    if (nativeRef.current) {
+      if (restartTimerRef.current !== null) window.clearTimeout(restartTimerRef.current);
+      try {
+        await SpeechRecognition.stop();
+        await new Promise((resolve) => window.setTimeout(resolve, 900));
+      } catch {
+        setError("Speech service বন্ধ করতে সমস্যা হয়েছে।");
+      }
+      commitPartial();
+      activeRef.current = false;
+      nativeRef.current = false;
+      await clearNativeListeners();
+    } else if (browserRef.current) {
+      try { browserRef.current.stop(); } catch { /* already stopped */ }
+      await new Promise((resolve) => window.setTimeout(resolve, 500));
+      if (activeRef.current) commitPartial();
+      activeRef.current = false;
+      browserRef.current = null;
+      if (browserRestartTimerRef.current !== null) window.clearTimeout(browserRestartTimerRef.current);
+    } else {
+      activeRef.current = false;
     }
 
-    const tail = partialRef.current.trim();
-    if (tail) {
-      committedRef.current = appendText(committedRef.current, tail);
-      partialRef.current = "";
-      setTranscript(committedRef.current);
-    }
-
-    activeRef.current = false;
+    setIsStarting(false);
+    setIsListening(false);
     setIsFinishing(false);
     setStatus("সেশন শেষ");
   }
@@ -311,15 +476,25 @@ export default function App() {
       await copyText(transcript);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1600);
-    } catch (reason) { setError(reason instanceof Error ? reason.message : "Copy করা যায়নি।"); }
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Copy করা যায়নি।");
+    }
   }
 
   function openSession(session: SavedSession): void {
     activeRef.current = false;
     stopRequestedRef.current = true;
-    const liveSession = liveSessionRef.current;
-    liveSessionRef.current = null;
-    if (liveSession) void liveSession.stop();
+    if (browserRef.current) {
+      try { browserRef.current.abort(); } catch { /* already stopped */ }
+      browserRef.current = null;
+    }
+    if (nativeRef.current) {
+      try { void SpeechRecognition.stop(); } catch { /* no active native session */ }
+      nativeRef.current = false;
+      void clearNativeListeners();
+    }
+    if (restartTimerRef.current !== null) window.clearTimeout(restartTimerRef.current);
+    if (browserRestartTimerRef.current !== null) window.clearTimeout(browserRestartTimerRef.current);
     setSessionId(session.id);
     setSessionCreatedAt(session.createdAt);
     startedAtRef.current = session.createdAt;
@@ -366,51 +541,17 @@ export default function App() {
           <section className="home-card">
             <div className="hero-icon"><img src="/voca-icon.svg" alt="Voca" /></div>
             <div className="hero-title">কথা বলুন, লেখা দেখুন</div>
-            <p className="hero-subtitle">Live speech to text</p>
+            <p className="hero-subtitle">Free live speech to text</p>
             <label className="language-field">
               <span>ভাষা / Language</span>
               <select value={language} onChange={(event) => setLanguage(event.target.value)}>
                 {LANGUAGES.map((item) => <option value={item.value} key={item.value}>{item.label}</option>)}
               </select>
             </label>
-            <div className="key-setup">
-              <div className="key-heading">
-                <strong>Online transcription</strong>
-                <span className={apiKey ? "key-ready" : "key-needed"}>{apiKey ? "API Key saved" : "API Key required"}</span>
-              </div>
-              {editingKey ? (
-                <>
-                  <label className="language-field">
-                    <span>Deepgram API Key</span>
-                    <input
-                      className="key-input"
-                      type="password"
-                      autoComplete="off"
-                      spellCheck={false}
-                      value={keyDraft}
-                      onChange={(event) => setKeyDraft(event.target.value)}
-                      placeholder="Paste your API key"
-                    />
-                  </label>
-                  <div className="key-actions">
-                    <button className="secondary-button" type="button" onClick={saveApiKey}>Save API Key</button>
-                    {apiKey && <button className="secondary-button" type="button" onClick={() => { setEditingKey(false); setKeyDraft(""); }}>Cancel</button>}
-                  </div>
-                  <p className="key-help">Deepgram Console → API Keys → Create Key. Key শুধু এই ডিভাইসে থাকবে, GitHub-এ যাবে না।</p>
-                </>
-              ) : (
-                <div className="key-saved-row">
-                  <span>আপনার API Key এই ডিভাইসে সংরক্ষিত আছে।</span>
-                  <button className="secondary-button" type="button" onClick={() => setEditingKey(true)}>Change</button>
-                  <button className="secondary-button" type="button" onClick={clearApiKey}>Remove</button>
-                </div>
-              )}
-              {keyStatus && <p className="key-help">{keyStatus}</p>}
-            </div>
-            <button className="start-button" type="button" onClick={() => void startLive()} disabled={isStarting || !apiKey}>
+            <button className="start-button" type="button" onClick={() => void startLive()} disabled={isStarting}>
               <Mic size={22} /><span>কথা বলা শুরু করুন</span>
             </button>
-            <p className="privacy-note">Microphone audio online Deepgram-এ যাবে। Internet প্রয়োজন।</p>
+            <p className="privacy-note">কোনো API Key বা subscription লাগে না। ফোন/Browser-এর speech service ব্যবহার করে; Internet লাগতে পারে।</p>
             {error && <div className="error-message" role="alert">{error}</div>}
           </section>
         )}
