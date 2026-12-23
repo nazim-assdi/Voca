@@ -26,7 +26,7 @@ Select **Free Device Speech** to use the phone's Android SpeechRecognizer or a s
 ## Languages
 
 - Bengali (`bn-BD`) — supported by Gemini Live Transcribe.
-- English (`en-US`), Arabic (`ar-EG`), Hindi (`hi-IN`).
+- English (`en-US`), Arabic (automatic language detection), Hindi (`hi-IN`).
 - Urdu (`ur-PK`) remains available in Free Device Speech; it is not in the current Gemini Live Transcribe supported-language list.
 
 ## Build
