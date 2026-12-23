@@ -58,7 +58,7 @@ if (!/versionCode\s+\d+/.test(gradle) || !/versionName\s+["'][^"']+["']/.test(gr
   throw new Error("Could not locate Android versionCode/versionName in app/build.gradle.");
 }
 gradle = gradle.replace(/versionCode\s+\d+/, "versionCode 13");
-gradle = gradle.replace(/versionName\s+["'][^"']+["']/, 'versionName "1.10.1"');
+gradle = gradle.replace(/versionName\s+["'][^"']+["']/, 'versionName "1.11.0"');
 await writeFile(gradlePath, gradle, "utf8");
 
 await mkdir(path.join(resources, "mipmap-anydpi-v26"), { recursive: true });
