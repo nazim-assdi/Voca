@@ -7,7 +7,15 @@ import { startGeminiLive, type GeminiLiveSession } from "./utils/gemini-live";
 import { deleteSavedSession, listSavedSessions, saveSession } from "./utils/storage";
 
 type View = "home" | "live" | "history";
-const isElectronApp = typeof navigator !== "undefined" && /Electron/i.test(navigator.userAgent);
+const isTauriApp = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+async function openExternalUrl(url: string): Promise<void> {
+  if (isTauriApp) {
+    const { open } = await import("@tauri-apps/plugin-shell");
+    await open(url);
+    return;
+  }
+  window.open(url, "_blank", "noopener,noreferrer");
+}
 type ListenerHandle = { remove: () => Promise<void> };
 const LANGUAGES = [
   { value: "bn-BD", label: "বাংলা" },
@@ -468,7 +476,9 @@ export default function App() {
   }
 
   function openGeminiKeyPage(): void {
-    window.open("https://aistudio.google.com/apikey", "_blank", "noopener,noreferrer");
+    void openExternalUrl("https://aistudio.google.com/apikey").catch(() => {
+      setGeminiKeyStatus("Google AI Studio খোলা যায়নি। Internet সংযোগ পরীক্ষা করুন।");
+    });
   }
 
   async function startGeminiTranscription(): Promise<void> {
@@ -757,15 +767,9 @@ export default function App() {
             ) : (
               <p className="privacy-note">কোনো API Key বা subscription লাগে না। ফোন/Browser-এর speech service ব্যবহার করে; Internet লাগতে পারে।</p>
             )}
-            {isElectronApp && engine === "device" ? (
-              <button className="start-button" type="button" onClick={() => window.open(window.location.href, "_blank")}>
-                <ExternalLink size={20} /><span>Chrome / Edge-এ খুলুন</span>
-              </button>
-            ) : (
-              <button className="start-button" type="button" onClick={() => void startLive()} disabled={isStarting || (engine === "gemini" && !geminiApiKey)}>
-                <Mic size={22} /><span>কথা বলা শুরু করুন</span>
-              </button>
-            )}
+            <button className="start-button" type="button" onClick={() => void startLive()} disabled={isStarting || (engine === "gemini" && !geminiApiKey)}>
+              <Mic size={22} /><span>কথা বলা শুরু করুন</span>
+            </button>
             {error && <div className="error-message" role="alert">{error}</div>}
           </section>
         )}

@@ -1,0 +1,14 @@
+[package]
+name = "voca"
+version = "1.11.0"
+description = "Voca — Live Speech to Text"
+authors = ["NTech"]
+edition = "2021"
+publish = false
+
+[build-dependencies]
+tauri-build = { version = "2" }
+
+[dependencies]
+tauri = { version = "2" }
+tauri-plugin-shell = "2"

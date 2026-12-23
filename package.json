@@ -4,21 +4,22 @@
   "version": "1.11.0",
   "private": true,
   "type": "module",
-  "main": "electron/main.cjs",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test src/utils/transcript.test.ts",
     "build": "npm run typecheck && npm test && vite build",
-    "build:windows": "npm run build && node scripts/generate-windows-icon.mjs && electron-builder --win nsis --x64 --publish never",
+    "build:windows": "tauri build",
     "build:android": "npm run build && npm run patch:speech && cap sync android",
     "preview": "vite preview --host 127.0.0.1",
     "start": "node scripts/serve.mjs",
-    "electron": "electron .",
-    "patch:speech": "node scripts/patch-speech-plugin.mjs"
+    "patch:speech": "node scripts/patch-speech-plugin.mjs",
+    "tauri:dev": "tauri dev",
+    "tauri": "tauri"
   },
   "dependencies": {
-    "@capacitor-community/speech-recognition": "8.0.0"
+    "@capacitor-community/speech-recognition": "8.0.0",
+    "@tauri-apps/plugin-shell": "^2.3.0"
   },
   "devDependencies": {
     "@capacitor/android": "8.7.1",
@@ -28,47 +29,12 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.1.1",
-    "electron": "45.7.0",
-    "electron-builder": "^26.0.12",
     "lucide-react": "^0.546.0",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
     "tsx": "^4.21.0",
     "typescript": "^7.0.2",
-    "vite": "^8.3.0"
-  },
-  "build": {
-    "appId": "com.ntech.voca",
-    "productName": "Voca",
-    "asar": true,
-    "directories": {
-      "output": "release/windows"
-    },
-    "files": [
-      "dist/**/*",
-      "electron/**/*",
-      "package.json"
-    ],
-    "win": {
-      "icon": "build/icon.ico",
-      "target": [
-        {
-          "target": "nsis",
-          "arch": [
-            "x64"
-          ]
-        }
-      ]
-    },
-    "nsis": {
-      "oneClick": false,
-      "perMachine": false,
-      "allowToChangeInstallationDirectory": true,
-      "createDesktopShortcut": true,
-      "createStartMenuShortcut": true,
-      "shortcutName": "Voca",
-      "runAfterFinish": true,
-      "deleteAppDataOnUninstall": false
-    }
+    "vite": "^8.3.0",
+    "@tauri-apps/cli": "^2.0.0"
   }
 }

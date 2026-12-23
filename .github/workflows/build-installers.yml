@@ -1,4 +1,4 @@
-name: Voca Live Streaming Builds
+name: Voca Native Windows + Android Builds
 
 on:
   push:
@@ -10,34 +10,26 @@ permissions:
 
 jobs:
   windows-installer:
-    name: Windows x64 NSIS installer
+    name: Windows x64 Tauri Lite installer
     runs-on: windows-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v7
-
       - name: Set up Node.js
         uses: actions/setup-node@v7
         with:
           node-version: 24
-
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
       - name: Install dependencies
         run: npm install --no-audit --no-fund
-
-      - name: Build and test Voca
-        run: npm run build
-
-      - name: Generate 256px Windows icon
-        run: node scripts/generate-windows-icon.mjs
-
-      - name: Package Windows installer
-        run: npx electron-builder --win nsis --x64 --publish never
-
+      - name: Build and test native Windows app
+        run: npm run build:windows
       - name: Upload Windows installer
         uses: actions/upload-artifact@v4
         with:
-          name: Voca-Windows-x64-Installer
-          path: release/windows/*.exe
+          name: Voca-Windows-x64-Lite-Installer
+          path: src-tauri/target/release/bundle/nsis/*-setup.exe
           if-no-files-found: error
           retention-days: 30
 
@@ -47,50 +39,38 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
-
       - name: Set up Node.js
         uses: actions/setup-node@v7
         with:
           node-version: 24
-
       - name: Set up Java
         uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 21
-
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
         with:
           packages: platform-tools
-
       - name: Install Android SDK packages
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
-
       - name: Install dependencies
         run: npm install --no-audit --no-fund
-
       - name: Build and test Voca
         run: npm run build
-
       - name: Generate native Android project
         run: npx cap add android
-
       - name: Patch Android free speech callbacks
         run: npm run patch:speech
-
       - name: Configure microphone permission
         run: node scripts/prepare-android.mjs
-
       - name: Sync local web app into Android
         run: npx cap sync android
-
       - name: Build debug APK
         run: |
           cd android
           ./gradlew assembleDebug --no-daemon
           cd ..
-
       - name: Upload Android APK
         uses: actions/upload-artifact@v4
         with:

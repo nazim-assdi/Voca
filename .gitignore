@@ -9,3 +9,7 @@ public/wasm/
 !.env.example
 *.log
 .DS_Store
+
+# Tauri / Rust build outputs
+src-tauri/target/
+src-tauri/gen/

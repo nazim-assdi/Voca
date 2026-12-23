@@ -36,6 +36,20 @@ npm install
 npm run build
 ```
 
+## Native Windows app (no Electron)
+
+The Windows desktop build uses **Tauri + Rust + the Windows WebView2 runtime**. It does not bundle Electron, Chromium, or a separate Node.js runtime. On supported Windows 10/11 systems WebView2 is normally already available; the small NSIS installer uses Microsoft's online bootstrapper only when the runtime is missing.
+
+Windows development requires the Rust stable toolchain and the Visual Studio C++ Build Tools. Then run:
+
+```sh
+npm install
+npm run tauri:dev
+npm run build:windows
+```
+
+The Windows setup executable is created under `src-tauri/target/release/bundle/nsis/`.
+
 Android:
 
 ```sh
