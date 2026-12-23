@@ -24,7 +24,7 @@ const SESSION_MAX_MS = 10 * 60 * 1000;
 
 function languageHint(language: string): string[] {
   if (language === "bn-BD" || language === "en-US" || language === "hi-IN") return [language];
-  if (language === "ar-SA") return ["ar-EG"];
+  if (language === "ar-SA") return []; // Allow automatic detection across Arabic locales.
   if (language === "ur-PK") {
     throw new Error("Gemini Live Transcribe-এর official supported language list-এ Urdu নেই। Urdu-এর জন্য Free Device Speech নির্বাচন করুন।");
   }
