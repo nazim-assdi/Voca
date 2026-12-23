@@ -38,15 +38,15 @@
       "webviewInstallMode": {
         "type": "downloadBootstrapper",
         "silent": true
+      },
+      "nsis": {
+        "installMode": "currentUser",
+        "displayLanguageSelector": false,
+        "languages": [
+          "English"
+        ],
+        "startMenuFolder": "NTech"
       }
-    },
-    "nsis": {
-      "installMode": "currentUser",
-      "displayLanguageSelector": false,
-      "languages": [
-        "English"
-      ],
-      "startMenuFolder": "NTech"
     }
   },
   "plugins": {
