@@ -57,7 +57,7 @@ let gradle = await readFile(gradlePath, "utf8");
 if (!/versionCode\s+\d+/.test(gradle) || !/versionName\s+["'][^"']+["']/.test(gradle)) {
   throw new Error("Could not locate Android versionCode/versionName in app/build.gradle.");
 }
-gradle = gradle.replace(/versionCode\s+\d+/, "versionCode 13");
+gradle = gradle.replace(/versionCode\s+\d+/, "versionCode 14");
 gradle = gradle.replace(/versionName\s+["'][^"']+["']/, 'versionName "1.11.0"');
 await writeFile(gradlePath, gradle, "utf8");
 
