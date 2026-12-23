@@ -78,14 +78,22 @@ async function createEphemeralToken(apiKey: string, language: string): Promise<s
       status = response.status;
       data = response.data;
     } else {
-      const response = await fetch(TOKEN_URL, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-goog-api-key": apiKey
-        },
-        body: JSON.stringify(body)
-      });
+      const controller = new AbortController();
+      const timeout = window.setTimeout(() => controller.abort(), 20000);
+      let response: Response;
+      try {
+        response = await fetch(TOKEN_URL, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": apiKey
+          },
+          body: JSON.stringify(body),
+          signal: controller.signal
+        });
+      } finally {
+        window.clearTimeout(timeout);
+      }
       status = response.status;
       const raw = await response.text();
       try { data = raw ? JSON.parse(raw) : {}; }
