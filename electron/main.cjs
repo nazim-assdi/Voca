@@ -95,7 +95,7 @@ function startLocalServer() {
 
   return new Promise((resolve, reject) => {
     server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => {
+    server.listen(47831, "127.0.0.1", () => {
       server.removeListener("error", reject);
       resolve(server.address().port);
     });
@@ -124,9 +124,10 @@ async function createMainWindow(port) {
   mainWindow.removeMenu();
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     const localAppUrl = "http://127.0.0.1:" + port + "/";
-    if (url.startsWith(localAppUrl)) {
+    const isGeminiKeyPage = url === "https://aistudio.google.com/apikey";
+    if (url.startsWith(localAppUrl) || isGeminiKeyPage) {
       void shell.openExternal(url).catch((error) => {
-        console.error("Could not open Voca in the default browser:", error);
+        console.error("Could not open external Voca link:", error);
       });
     }
     return { action: "deny" };
