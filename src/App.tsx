@@ -593,7 +593,11 @@ export default function App() {
       }
       // If startup is still creating a session, startGeminiTranscription will
       // notice stopRequestedRef and close it as soon as the handshake completes.
-      else if (!isStarting) {
+      else if (isStarting) {
+        // The connection handshake is still pending; startGeminiTranscription
+        // will stop the new session once it has been created.
+        return;
+      } else {
         activeRef.current = false;
       }
     } else if (nativeRef.current) {
