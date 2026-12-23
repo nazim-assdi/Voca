@@ -3,6 +3,7 @@ import { Capacitor } from "@capacitor/core";
 import { SpeechRecognition } from "@capacitor-community/speech-recognition";
 import { ArrowLeft, Check, Clock3, Copy, Download, ExternalLink, History, Mic, Moon, PhoneOff, Plus, Sun, Trash2 } from "lucide-react";
 import type { SavedSession } from "./types";
+import { startGeminiLive, type GeminiLiveSession } from "./utils/gemini-live";
 import { deleteSavedSession, listSavedSessions, saveSession } from "./utils/storage";
 
 type View = "home" | "live" | "history";
@@ -82,6 +83,20 @@ export default function App() {
     catch { return "dark"; }
   });
   const [language, setLanguage] = useState("bn-BD");
+  const [engine, setEngine] = useState<"gemini" | "device">(() => {
+    try { return localStorage.getItem("voca_engine") === "device" ? "device" : "gemini"; }
+    catch { return "gemini"; }
+  });
+  const [geminiApiKey, setGeminiApiKey] = useState(() => {
+    try { return localStorage.getItem("voca_gemini_api_key") || ""; }
+    catch { return ""; }
+  });
+  const [geminiKeyDraft, setGeminiKeyDraft] = useState("");
+  const [editingGeminiKey, setEditingGeminiKey] = useState(() => {
+    try { return !localStorage.getItem("voca_gemini_api_key"); }
+    catch { return true; }
+  });
+  const [geminiKeyStatus, setGeminiKeyStatus] = useState("");
   const [transcript, setTranscript] = useState("");
   const [isStarting, setIsStarting] = useState(false);
   const [isListening, setIsListening] = useState(false);
@@ -105,6 +120,7 @@ export default function App() {
   const restartTimerRef = useRef<number | null>(null);
   const listenersRef = useRef<ListenerHandle[]>([]);
   const browserRef = useRef<any>(null);
+  const geminiSessionRef = useRef<GeminiLiveSession | null>(null);
   const browserRestartTimerRef = useRef<number | null>(null);
   const browserFinalRef = useRef("");
   const nativeRetryRef = useRef(0);
@@ -115,9 +131,10 @@ export default function App() {
     document.documentElement.classList.toggle("dark", theme === "dark");
     try {
       localStorage.setItem("voca_theme", theme);
+      localStorage.setItem("voca_engine", engine);
       localStorage.removeItem("voca_deepgram_api_key");
     } catch { /* optional */ }
-  }, [theme]);
+  }, [theme, engine]);
 
   useEffect(() => {
     let active = true;
@@ -169,6 +186,9 @@ export default function App() {
     if (nativeRef.current) {
       try { void SpeechRecognition.stop(); } catch { /* app is closing */ }
     }
+    const geminiSession = geminiSessionRef.current;
+    geminiSessionRef.current = null;
+    if (geminiSession) void geminiSession.stop();
     listenersRef.current.forEach((handle) => { void handle.remove(); });
   }, []);
 
@@ -179,6 +199,9 @@ export default function App() {
       try { void SpeechRecognition.stop(); } catch { /* no active native session */ }
     }
     nativeRef.current = false;
+    const oldGeminiSession = geminiSessionRef.current;
+    geminiSessionRef.current = null;
+    if (oldGeminiSession) void oldGeminiSession.stop();
     stopRequestedRef.current = false;
     if (restartTimerRef.current !== null) window.clearTimeout(restartTimerRef.current);
     if (browserRestartTimerRef.current !== null) window.clearTimeout(browserRestartTimerRef.current);
@@ -418,15 +441,120 @@ export default function App() {
     recognition.start();
   }
 
+  function saveGeminiApiKey(): void {
+    const value = geminiKeyDraft.trim();
+    if (value.length < 20) {
+      setGeminiKeyStatus("API Key সঠিকভাবে কপি হয়েছে কি না পরীক্ষা করুন।");
+      return;
+    }
+    try {
+      localStorage.setItem("voca_gemini_api_key", value);
+      setGeminiApiKey(value);
+      setGeminiKeyDraft("");
+      setEditingGeminiKey(false);
+      setGeminiKeyStatus("Gemini API Key এই ডিভাইসে সংরক্ষিত হয়েছে।");
+      setError(null);
+    } catch {
+      setGeminiKeyStatus("এই ডিভাইসে API Key সংরক্ষণ করা যায়নি।");
+    }
+  }
+
+  function clearGeminiApiKey(): void {
+    try { localStorage.removeItem("voca_gemini_api_key"); } catch { /* storage unavailable */ }
+    setGeminiApiKey("");
+    setGeminiKeyDraft("");
+    setEditingGeminiKey(true);
+    setGeminiKeyStatus("সংরক্ষিত Gemini API Key মুছে ফেলা হয়েছে।");
+  }
+
+  function openGeminiKeyPage(): void {
+    window.open("https://aistudio.google.com/apikey", "_blank", "noopener,noreferrer");
+  }
+
+  async function startGeminiTranscription(): Promise<void> {
+    if (!geminiApiKey) {
+      setEditingGeminiKey(true);
+      throw new Error("আগে Gemini API Key সংরক্ষণ করুন।");
+    }
+    if (language === "ur-PK") {
+      throw new Error("Gemini Live Transcribe-এর official supported language list-এ Urdu নেই। Urdu-এর জন্য Free Device Speech নির্বাচন করুন।");
+    }
+
+    const session = await startGeminiLive({
+      apiKey: geminiApiKey,
+      language,
+      onResult: (result) => {
+        if (!activeRef.current) return;
+        if (result.isFinal) {
+          committedRef.current = appendText(committedRef.current, result.text);
+          partialRef.current = "";
+        } else {
+          partialRef.current = result.text;
+        }
+        setTranscript(appendText(committedRef.current, partialRef.current));
+        setStatus(result.isFinal ? "Final লেখা সংরক্ষিত" : "Gemini Live: কথা শুনে লেখা হচ্ছে…");
+      },
+      onError: (message) => {
+        if (!activeRef.current || stopRequestedRef.current) return;
+        const tail = partialRef.current.trim();
+        if (tail) {
+          committedRef.current = appendText(committedRef.current, tail);
+          partialRef.current = "";
+          setTranscript(committedRef.current);
+        }
+        activeRef.current = false;
+        geminiSessionRef.current = null;
+        setIsStarting(false);
+        setIsListening(false);
+        setIsFinishing(false);
+        setError(message);
+        setStatus("Gemini connection বন্ধ হয়েছে");
+      }
+    });
+
+    geminiSessionRef.current = session;
+    if (stopRequestedRef.current) {
+      await session.stop();
+      geminiSessionRef.current = null;
+      commitPartial();
+      activeRef.current = false;
+      setIsStarting(false);
+      setIsListening(false);
+      setIsFinishing(false);
+      setStatus("সেশন শেষ");
+      return;
+    }
+
+    if (!activeRef.current) {
+      await session.stop();
+      geminiSessionRef.current = null;
+      return;
+    }
+
+    setIsStarting(false);
+    setIsListening(true);
+    setStatus("Gemini Live চলছে — কথা বলুন");
+  }
+
   async function startLive(): Promise<void> {
     if (activeRef.current || isStarting || isFinishing) return;
+    if (engine === "gemini" && !geminiApiKey) {
+      setError("প্রথমে Gemini API Key বসিয়ে Save করুন।");
+      setEditingGeminiKey(true);
+      setView("home");
+      return;
+    }
+
     resetSession();
     setView("live");
     setIsStarting(true);
-    setStatus("Free speech service চালু হচ্ছে…");
+    setStatus(engine === "gemini" ? "Gemini Live সংযোগ তৈরি হচ্ছে…" : "Free device speech service চালু হচ্ছে…");
     activeRef.current = true;
     try {
-      if (Capacitor.isNativePlatform() && Capacitor.getPlatform() === "android") {
+      if (engine === "gemini") {
+        nativeRef.current = false;
+        await startGeminiTranscription();
+      } else if (Capacitor.isNativePlatform() && Capacitor.getPlatform() === "android") {
         await startNativeLive();
       } else {
         nativeRef.current = false;
@@ -435,6 +563,7 @@ export default function App() {
     } catch (reason) {
       activeRef.current = false;
       nativeRef.current = false;
+      geminiSessionRef.current = null;
       setIsStarting(false);
       setIsListening(false);
       setIsFinishing(false);
@@ -453,7 +582,21 @@ export default function App() {
     setStatus("শেষ কথাগুলো সম্পূর্ণ করছি…");
     setSavedStatus("সেভ হচ্ছে…");
 
-    if (nativeRef.current) {
+    if (engine === "gemini") {
+      const session = geminiSessionRef.current;
+      if (session) {
+        geminiSessionRef.current = null;
+        try { await session.stop(); }
+        catch { setError("Gemini session বন্ধ করতে সমস্যা হয়েছে।"); }
+        commitPartial();
+        activeRef.current = false;
+      }
+      // If startup is still creating a session, startGeminiTranscription will
+      // notice stopRequestedRef and close it as soon as the handshake completes.
+      else if (!isStarting) {
+        activeRef.current = false;
+      }
+    } else if (nativeRef.current) {
       if (restartTimerRef.current !== null) window.clearTimeout(restartTimerRef.current);
       try {
         await SpeechRecognition.stop();
@@ -504,6 +647,9 @@ export default function App() {
       nativeRef.current = false;
       void clearNativeListeners();
     }
+    const oldGeminiSession = geminiSessionRef.current;
+    geminiSessionRef.current = null;
+    if (oldGeminiSession) void oldGeminiSession.stop();
     if (restartTimerRef.current !== null) window.clearTimeout(restartTimerRef.current);
     if (browserRestartTimerRef.current !== null) window.clearTimeout(browserRestartTimerRef.current);
     setSessionId(session.id);
@@ -554,25 +700,67 @@ export default function App() {
             <div className="hero-title">কথা বলুন, লেখা দেখুন</div>
             <p className="hero-subtitle">Free live speech to text</p>
             <label className="language-field">
+              <span>Transcription Engine</span>
+              <select value={engine} onChange={(event) => setEngine(event.target.value as "gemini" | "device")}>
+                <option value="gemini">Gemini Live (AI transcription)</option>
+                <option value="device">Free Device Speech (no API Key)</option>
+              </select>
+            </label>
+            <label className="language-field">
               <span>ভাষা / Language</span>
               <select value={language} onChange={(event) => setLanguage(event.target.value)}>
                 {LANGUAGES.map((item) => <option value={item.value} key={item.value}>{item.label}</option>)}
               </select>
             </label>
-            {isElectronApp ? (
-              <>
-                <button className="start-button" type="button" onClick={() => window.open(window.location.href, "_blank")}>
-                  <ExternalLink size={20} /><span>Chrome / Edge-এ খুলুন</span>
-                </button>
-                <p className="privacy-note">Windows EXE থেকে free live dictation চালাতে Chrome বা Edge browser-এ খুলুন। Browser খোলা রাখার সময় এই Voca window-টি চালু রাখুন।</p>
-              </>
+            {engine === "gemini" ? (
+              <div className="key-setup">
+                <div className="key-heading">
+                  <strong>Gemini API Key</strong>
+                  <span className={geminiApiKey ? "key-ready" : "key-needed"}>{geminiApiKey ? "KEY SAVED" : "KEY REQUIRED"}</span>
+                </div>
+                {editingGeminiKey ? (
+                  <>
+                    <label className="language-field">
+                      <span>API Key paste করুন</span>
+                      <input
+                        className="key-input"
+                        type="password"
+                        autoComplete="off"
+                        spellCheck={false}
+                        value={geminiKeyDraft}
+                        onChange={(event) => setGeminiKeyDraft(event.target.value)}
+                        placeholder="AIza…"
+                      />
+                    </label>
+                    <div className="key-actions">
+                      <button className="secondary-button" type="button" onClick={saveGeminiApiKey}>Save Key</button>
+                      <button className="secondary-button" type="button" onClick={openGeminiKeyPage}>Get API Key <ExternalLink size={14} /></button>
+                      {geminiApiKey && <button className="secondary-button" type="button" onClick={() => { setEditingGeminiKey(false); setGeminiKeyDraft(""); }}>Cancel</button>}
+                    </div>
+                    <p className="key-help">Google AI Studio থেকে Key তৈরি করে এখানে paste করুন। Key এই ডিভাইসের local storage-এ থাকবে; GitHub-এ যাবে না।</p>
+                  </>
+                ) : (
+                  <div className="key-saved-row">
+                    <span>Gemini API Key এই ডিভাইসে সংরক্ষিত আছে।</span>
+                    <button className="secondary-button" type="button" onClick={() => setEditingGeminiKey(true)}>Change</button>
+                    <button className="secondary-button" type="button" onClick={clearGeminiApiKey}>Remove</button>
+                    <button className="secondary-button" type="button" onClick={openGeminiKeyPage}>AI Studio <ExternalLink size={14} /></button>
+                  </div>
+                )}
+                {geminiKeyStatus && <p className="key-help">{geminiKeyStatus}</p>}
+                <p className="key-help">Gemini Transcribe Live 1 ব্যবহার হবে। Internet লাগবে এবং প্রতি session সর্বোচ্চ ১০ মিনিট। Free quota সীমিত হতে পারে।</p>
+              </div>
             ) : (
-              <>
-                <button className="start-button" type="button" onClick={() => void startLive()} disabled={isStarting}>
-                  <Mic size={22} /><span>কথা বলা শুরু করুন</span>
-                </button>
-                <p className="privacy-note">কোনো API Key বা subscription লাগে না। ফোন/Browser-এর speech service ব্যবহার করে; Internet লাগতে পারে।</p>
-              </>
+              <p className="privacy-note">কোনো API Key বা subscription লাগে না। ফোন/Browser-এর speech service ব্যবহার করে; Internet লাগতে পারে।</p>
+            )}
+            {isElectronApp && engine === "device" ? (
+              <button className="start-button" type="button" onClick={() => window.open(window.location.href, "_blank")}>
+                <ExternalLink size={20} /><span>Chrome / Edge-এ খুলুন</span>
+              </button>
+            ) : (
+              <button className="start-button" type="button" onClick={() => void startLive()} disabled={isStarting || (engine === "gemini" && !geminiApiKey)}>
+                <Mic size={22} /><span>কথা বলা শুরু করুন</span>
+              </button>
             )}
             {error && <div className="error-message" role="alert">{error}</div>}
           </section>
